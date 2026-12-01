@@ -33,7 +33,7 @@ svg.cyl circle.lit{fill:#4e4;stroke:#9f9}
 </head>
 <body>
 <h3>ฝึกวาด Ladder Diagram</h3>
-<small>เลือกเครื่องมือและ address แล้วแตะช่อง • TIM/CNT = เลือกเครื่องมือแล้วแตะช่อง output ท้าย rung (CNT: แถวบน = นับ CP, แถวล่าง = รีเซ็ต R) • "เส้นตั้ง" = แตะช่อง จะต่อลงแถวล่างที่ขอบขวาของช่องนั้น</small>
+<small>เลือกเครื่องมือและ address แล้วแตะช่อง • TIM = เลือกเครื่องมือ TIM แล้วแตะช่องบนเส้นที่ต้องการแตกไปเข้า TIM (แตกที่ขอบขวาของช่อง, TIM อยู่ rung เดียวกับ coil ที่จะหน่วง) แล้วต่อ contact T ไว้หน้า coil เอง • CNT = เลือก CNT แล้วแตะช่อง output ท้าย rung (แถวบน = นับ CP, แถวล่าง = รีเซ็ต R) • "เส้นตั้ง" = แตะช่อง จะต่อลงแถวล่างที่ขอบขวาของช่องนั้น</small>
 <div class="bar" id="tools"></div>
 <div class="bar"><select id="addr"></select></div>
 <div id="extra"></div>
@@ -49,8 +49,8 @@ const ADDR={'0.00':'A0','0.01':'A1','0.02':'B0','0.03':'B1','0.06':'Start','0.07
 'W50.00':'Run','W11.00':'R1','W11.01':'R2','W11.02':'R3','W11.03':'R4','W11.04':'Reset',
 '100.00':'A+','100.01':'A-','100.02':'B+','100.03':'B-'};
 for(let i=0;i<8;i++){ADDR['T000'+i]='Timer'+i;ADDR['C000'+i]='Count'+i}
-const TOOLS={no:'-| |- NO',nc:'-|/|- NC',wire:'— เส้นนอน',v:'│ เส้นตั้ง',coil:'( ) Coil',tim:'TIM',cnt:'CNT',del:'ลบ'};
-let NAMES={},tool='no',live=null,KEY='ladder1';
+const TOOLS={no:'-| |- NO',nc:'-|/|- NC',wire:'— เส้นนอน',v:'│ เส้นตั้ง',coil:'( ) Coil',tim:'TIM (แตกจากเส้น)',cnt:'CNT',del:'ลบ'};
+let NAMES={},tool='no',live=null,KEY='ladder2';
 const newRung=()=>({cells:[Array.from({length:COLS},()=>({t:'wire'}))],v:[],coil:''});
 let prog=[newRung()];
 const $=id=>document.getElementById(id);
@@ -78,30 +78,48 @@ function addRung(){prog.push(newRung());render()}
 function insRung(i){prog.splice(i,0,newRung());render()}
 function moveRung(i,d){const j=i+d;if(j<0||j>=prog.length)return;[prog[i],prog[j]]=[prog[j],prog[i]];render()}
 function addRow(i){prog[i].cells.push(Array.from({length:COLS},()=>({t:''})));render()}
-function delRow(i){const r=prog[i];if(r.cells.length<2)return;if(r.type==='cnt'&&r.cells.length<3){alert('CNT ต้องมีแถวล่างสำหรับรีเซ็ต');return}r.cells.pop();r.v=r.v.filter(k=>+k.split(',')[0]<r.cells.length-1);render()}
+function delRow(i){const r=prog[i];if(r.cells.length<2)return;if(r.type==='cnt'&&r.cells.length<3){alert('CNT ต้องมีแถวล่างสำหรับรีเซ็ต');return}r.cells.pop();if(r.tim&&r.tim.r>=r.cells.length)delete r.tim;r.v=r.v.filter(k=>+k.split(',')[0]<r.cells.length-1);render()}
 function delRung(i){prog.splice(i,1);if(!prog.length)prog=[newRung()];render()}
 function clearOut(g){g.coil='';delete g.type;delete g.sv}
-// ใส่ TIM/CNT ที่ output ของ rung (sv ของ TIM เก็บเป็นหน่วย 0.1 วินาที แบบ Omron)
-function setBlock(g,type){
- const tim=type==='tim',p=tim?'T':'C';let a=$('addr').value;
- if(a[0]!==p){
+// CNT เป็น output ท้าย rung
+function setBlock(g){
+ if(g.tim){alert('rung นี้มี TIM อยู่แล้ว ใส่ CNT ไม่ได้');return}
+ let a=$('addr').value;
+ if(a[0]!=='C'){
   const used=prog.filter(x=>x!==g).map(x=>x.coil);
-  a=g.type===type?g.coil:Object.keys(ADDR).find(k=>k[0]===p&&!used.includes(k));
-  if(!a){alert('หมายเลข '+(tim?'TIM':'CNT')+' ถูกใช้ครบแล้ว');return}
+  a=g.type==='cnt'?g.coil:Object.keys(ADDR).find(k=>k[0]==='C'&&!used.includes(k));
+  if(!a){alert('หมายเลข CNT ถูกใช้ครบแล้ว');return}
  }
  if(!askName(a))return;
- const old=g.type===type?g.sv:(tim?20:3);
- const n=prompt(tim?a+' ตั้งเวลากี่วินาที (0.1 - 999.9)':a+' นับกี่ครั้ง (1 - 9999)',tim?old/10:old);
+ const n=prompt(a+' นับกี่ครั้ง (1 - 9999)',g.type==='cnt'?g.sv:3);
  if(n===null)return;
- const v=tim?Math.round(Number(n)*10):Number(n);
+ const v=Number(n);
  if(!Number.isInteger(v)||v<1||v>9999){alert('ค่าไม่ถูกต้อง');return}
- g.coil=a;g.type=type;g.sv=v;
- if(!tim&&g.cells.length<2)g.cells.push(Array.from({length:COLS},()=>({t:''})));
+ g.coil=a;g.type='cnt';g.sv=v;
+ if(g.cells.length<2)g.cells.push(Array.from({length:COLS},()=>({t:''})));
  $('addr').value=a;
 }
+// TIM อยู่ rung เดียวกับ coil: แตกจากเส้นที่ขอบขวาของช่อง (r,c) ลงไปเข้า TIM (sv เก็บเป็นหน่วย 0.1 วินาที แบบ Omron)
+function setTim(g,r,c){
+ if(g.type){alert('rung ที่ออกเป็น CNT ใส่ TIM ไม่ได้');return}
+ let a=$('addr').value;
+ if(a[0]!=='T'){
+  const used=prog.filter(x=>x!==g&&x.tim).map(x=>x.tim.a);
+  a=g.tim?g.tim.a:Object.keys(ADDR).find(k=>k[0]==='T'&&!used.includes(k));
+  if(!a){alert('หมายเลข TIM ถูกใช้ครบแล้ว');return}
+ }
+ if(!askName(a))return;
+ const n=prompt(a+' ตั้งเวลากี่วินาที (0.1 - 999.9)',g.tim&&g.tim.a===a?g.tim.sv/10:2);
+ if(n===null)return;
+ const v=Math.round(Number(n)*10);
+ if(!Number.isInteger(v)||v<1||v>9999){alert('ค่าไม่ถูกต้อง');return}
+ g.tim={a,sv:v,r,c:c+1};$('addr').value=a;
+}
+function tapTim(i){const g=prog[i];if(tool==='del')delete g.tim;else if(tool==='tim')setTim(g,g.tim.r,g.tim.c-1);render()}
 function tap(i,r,c){
  const g=prog[i],a=$('addr').value;
- if(tool==='tim'||tool==='cnt')setBlock(g,tool);
+ if(tool==='cnt')setBlock(g);
+ else if(tool==='tim'){if(c===COLS){alert('แตะช่องบนเส้นที่ต้องการแตกไปเข้า TIM (ไม่ใช่ช่อง output)');return}setTim(g,r,c)}
  else if(c===COLS){
   if(tool==='coil'){
    if(a[0]==='T'||a[0]==='C'){alert('T/C ให้ใช้เครื่องมือ TIM หรือ CNT');return}
@@ -118,7 +136,7 @@ function tap(i,r,c){
 }
 const L=(x1,y1,x2,y2,on)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${on?'live':''}"/>`;
 function draw(g,i){
- const h=Math.max(g.cells.length*H,g.type==='tim'?66:0),width=COLS*W+OW+4;let s=L(2,0,2,h)+L(width-2,0,width-2,h);
+ const h=g.cells.length*H+(g.tim?66:0),width=COLS*W+OW+4;let s=L(2,0,2,h)+L(width-2,0,width-2,h);
  const on=(r,c)=>live&&live[i]&&live[i].has(r+','+c);
  g.cells.forEach((row,r)=>row.forEach((x,c)=>{
   const X=2+c*W,y=r*H+28,a=on(r,c),b=on(r,c+1);
@@ -147,6 +165,13 @@ function draw(g,i){
   s+=L(X,28,X+26,28,e)+L(X+50,28,width-2,28)+`<circle cx="${X+38}" cy="28" r="12" class="${e&&g.coil?'live':''}"/>`;
   if(g.coil)s+=`<text x="${X+38}" y="12">${g.coil}</text><text x="${X+38}" y="49">${esc(ADDR[g.coil])}</text>`;
  }
+ if(g.tim){
+  const q=S.tc[g.tim.a],d=!!(q&&q.done),o=on(g.tim.r,g.tim.c),ty=g.cells.length*H,bx=2+g.tim.c*W,x1=X+10,x2=X+OW-4,m=(x1+x2)/2;
+  const T=(y,v,c='')=>`<text x="${m}" y="${ty+y}" class="${c}">${v}</text>`;
+  s+=L(bx,g.tim.r*H+28,bx,ty+28,o)+L(bx,ty+28,x1,ty+28,o)+L(x1,ty+4,x2,ty+4,d)+L(x2,ty+4,x2,ty+48,d)+L(x2,ty+48,x1,ty+48,d)+L(x1,ty+48,x1,ty+4,d);
+  s+=T(16,'TIM '+g.tim.a.slice(1))+T(30,'#'+String(g.tim.sv).padStart(4,'0'))+T(43,'PV '+((g.tim.sv-(q?q.t/DT:0))/10).toFixed(1)+'s','sm')+T(60,esc(ADDR[g.tim.a]),'sm');
+  s+=`<rect x="${X}" y="${ty}" width="${OW}" height="66" onclick="tapTim(${i})"/>`;
+ }
  s+=`<rect x="${X}" y="0" width="${OW}" height="${g.type==='cnt'?H*2:H}" onclick="tap(${i},0,${COLS})"/>`;
  return `<svg viewBox="0 0 ${width} ${h}">${s}</svg>`;
 }
@@ -172,11 +197,18 @@ const PROBS=[
 })([],['A+','A-','B+','B-']);
 const BASIC=PROBS.length;
 // โจทย์ Timer/Counter: delay = {ลำดับขั้น(เริ่มที่ 0): วินาทีที่ต้องหน่วงก่อนเริ่มขั้นนั้น}, cycles = จำนวนรอบแล้วต้องหยุด
-[{seq:'A+ A-',delay:{1:3}},{seq:'A+ B+ B- A-',delay:{2:2}},{seq:'A+ B+ B- A-',cycles:3},{seq:'A+ B+ A- B-',delay:{2:2},cycles:2}].forEach(p=>{
+const addTC=p=>{
  const m=p.seq.split(' '),t=Object.entries(p.delay||{}).map(([i,d])=>`หลัง ${m[i-1]} หน่วง ${d} วินาที จึง ${m[i]}`);
  if(p.cycles)t.push(`ทำครบ ${p.cycles} รอบแล้วหยุด กด Start ใหม่ต้องทำได้อีก ${p.cycles} รอบ`);
  PROBS.push({...p,init:{A:0,B:0},task:t.join(' • '),n:`ข้อ ${PROBS.length+1}: ${p.seq} (${[p.delay&&'Timer',p.cycles&&'Counter'].filter(Boolean).join(' + ')})`});
-});
+};
+[{seq:'A+ A-',delay:{1:3}},{seq:'A+ B+ B- A-',delay:{2:2}},{seq:'A+ B+ B- A-',cycles:3}].forEach(addTC);
+const SINGLE_END=PROBS.length;
+// โจทย์ที่มีทั้ง Timer และ Counter ในข้อเดียวกัน
+[{seq:'A+ B+ A- B-',delay:{2:2},cycles:2},
+ {seq:'A+ B+ B- A-',delay:{1:2,3:3},cycles:2},
+ {seq:'B+ A+ A- B-',delay:{2:3},cycles:3},
+ {seq:'A+ B+ A- B-',delay:{1:1,3:2},cycles:2}].forEach(addTC);
 const OUT={'A+':'100.00','A-':'100.01','B+':'100.02','B-':'100.03'};
 const done=m=>({'A0':'0.00','A1':'0.01','B0':'0.02','B1':'0.03'})[m[0]+(m[1]==='+'?1:0)];
 let P=0,S,timer=null,frame=0;
@@ -187,11 +219,15 @@ function solve(p){
  const g=[rung([no('0.06'),nc('0.07'),...(p.cycles?[nc('C0000')]:[])],[no('W50.00')],['0,1'],'W50.00')];
  const first=['A','B'].map(c=>done(c+(p.init[c]?'+':'-')));
  g.push(rung([no('W50.00'),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
- for(let i=1;i<=n;i++)g.push(rung([no(done(m[i-1])),no(R(i-1))],[no(R(i))],['0,1'],R(i)));
- const tim={};
- Object.entries(p.delay||{}).forEach(([i,d],k)=>{tim[i]='T000'+k;g.push(rung([no(R(i))],null,[],tim[i],{type:'tim',sv:d*10}))});
+ const dl=p.delay||{},tim={};
+ Object.keys(dl).forEach((i,k)=>tim[i]='T000'+k);
+ // รีเลย์ขั้นที่ i: ถ้ามีหน่วงเวลา TIM จะแตกจากเส้นก่อนถึง contact T ใน rung เดียวกับ coil รีเลย์
+ for(let i=1;i<=n;i++){
+  if(tim[i])g.push(rung([no(done(m[i-1])),no(R(i-1)),no(tim[i])],[no(R(i))],['0,1'],R(i),{tim:{a:tim[i],sv:dl[i]*10,r:0,c:2}}));
+  else g.push(rung([no(done(m[i-1])),no(R(i-1))],[no(R(i))],['0,1'],R(i)));
+ }
  if(p.cycles)g.push({cells:[f([no(R(n))],w),f([no('0.06'),nc('W50.00')],w)],v:[],coil:'C0000',type:'cnt',sv:p.cycles});
- m.forEach((x,i)=>{const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(tim[i])c.push(no(tim[i]));if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
+ m.forEach((x,i)=>{const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
  return g;
 }
 function reset(){S={bit:{},tc:{},time:0,begin:{},times:[],pos:{...PROBS[P].init},log:[],start:0,stop:0,err:''};live=null}
@@ -210,7 +246,10 @@ function solveRung(g,bit){
 function scan(g){
  const b=S.bit,p=S.pos;S.time+=DT;
  Object.assign(b,{'0.00':p.A===0,'0.01':p.A===1,'0.02':p.B===0,'0.03':p.B===1,'0.06':S.start>0,'0.07':S.stop>0});
- live=g.map(r=>{const s=solveRung(r,b);if(r.coil){
+ live=g.map(r=>{const s=solveRung(r,b);
+ if(r.tim){const q=S.tc[r.tim.a]||(S.tc[r.tim.a]={t:0,n:0,prev:false,done:false}),on=s.has(r.tim.r+','+r.tim.c);
+  q.t=on?Math.min(q.t+DT,r.tim.sv*DT):0;q.done=q.t>=r.tim.sv*DT;b[r.tim.a]=q.done}
+ if(r.coil){
   const on=s.has('0,'+COLS);
   if(r.type){
    const q=S.tc[r.coil]||(S.tc[r.coil]={t:0,n:0,prev:false,done:false});
@@ -237,7 +276,7 @@ function check(g){
  // กด Start แล้วจำลองจนครบจำนวนขั้น หรือไม่มีกระบอกขยับนาน 15 วินาที (สูงสุด 10 นาที)
  const run=limit=>{S.start=3;let idle=0;for(let i=0;i<6000&&idle<150&&S.log.length<=limit&&!S.err;i++){const a=S.pos.A,b=S.pos.B;scan(g);idle=a===S.pos.A&&b===S.pos.B?idle+1:0;if(!pr.cycles&&S.log.length>=limit)break}};
  const judge=()=>{
-  const coils=g.map(r=>r.coil).filter(Boolean);
+  const coils=[...g.map(r=>r.coil),...g.map(r=>r.tim&&r.tim.a)].filter(Boolean);
   if(new Set(coils).size<coils.length)return'❌ มี Coil ซ้ำ';
   run(total);
   if(S.err)return'❌ '+S.err;
@@ -275,8 +314,8 @@ function cylinders(){
 function status(){$('st').className=timer?'run':'';$('st').innerHTML=`${cylinders()}<div>เวลา ${(S.time/1000).toFixed(1)} s • ลำดับ: ${S.log.slice(-8).join(' ')} <b>${S.err}</b></div>`}
 function stopSim(){clearInterval(timer);timer=null;reset();$('run').textContent='▶ จำลอง';render();status()}
 function toggle(){if(timer)return stopSim();reset();$('run').textContent='■ หยุดจำลอง';frame=0;timer=setInterval(()=>{scan(prog);if(++frame%2===0)render();status()},DT)}
-function pick(i){P=+i;KEY='ladder_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||''}
-$('extra').innerHTML=`<select onchange="pick(this.value)">${[['ลำดับพื้นฐาน',0,BASIC],['Timer / Counter',BASIC,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div>
+function pick(i){P=+i;KEY='ladder2_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||''}
+$('extra').innerHTML=`<select onchange="pick(this.value)">${[['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div>
 <p><small>A1/B1 = ยืดสุด, A0/B0 = หดสุด • เริ่มต้นดูจากภาพกระบอกสูบ • ใช้ Start 0.06, Stop 0.07 (NC), รีเลย์ W50.00, W11.00-W11.04, Timer T0000-T0007, Counter C0000-C0007 • แตะวาง NO/NC/Coil/TIM/CNT แล้วพิมพ์ชื่อเองได้</small></p>
 <div class="bar"><button id="run" onclick="toggle()">▶ จำลอง</button><button onclick="S.start=3">Start</button><button onclick="S.stop=3">Stop</button>
 <button onclick="$('msg').textContent=check(prog)">ตรวจคำตอบ</button>
