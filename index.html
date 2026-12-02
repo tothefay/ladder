@@ -20,6 +20,9 @@ svg .live{stroke:#4e4}
 svg text.sm{font-size:9px;fill:#aaa}
 svg rect{fill:transparent;stroke:#333;stroke-dasharray:2 4}
 small{color:#aaa}
+input[type=number]{background:#2b2b2b;color:#eee;border:1px solid #555;border-radius:6px;padding:6px;font-size:14px;width:70px}
+label{margin-right:12px;font-size:14px}
+#cust{margin:8px 0;padding:6px;border:1px dashed #666;border-radius:8px;font-size:14px}#cust:empty{display:none}#cust .bar{margin:6px 0}
 .head{flex-wrap:wrap;gap:4px}
 svg.cyl{max-width:420px;margin:4px 0}
 svg.cyl rect{fill:#2b2b2b;stroke:#888;stroke-dasharray:none;stroke-width:1.5}
@@ -33,7 +36,7 @@ svg.cyl circle.lit{fill:#4e4;stroke:#9f9}
 </head>
 <body>
 <h3>ฝึกวาด Ladder Diagram</h3>
-<small>เลือกเครื่องมือและ address แล้วแตะช่อง • TIM = เลือกเครื่องมือ TIM แล้วแตะช่องบนเส้นที่ต้องการแตกไปเข้า TIM (แตกที่ขอบขวาของช่อง, TIM อยู่ rung เดียวกับ coil ที่จะหน่วง) แล้วต่อ contact T ไว้หน้า coil เอง • CNT = เลือก CNT แล้วแตะช่อง output ท้าย rung (แถวบน = นับ CP, แถวล่าง = รีเซ็ต R) • "เส้นตั้ง" = แตะช่อง จะต่อลงแถวล่างที่ขอบขวาของช่องนั้น</small>
+<small>เลือก "กำหนดเอง" ในเมนูเพื่อตั้งลำดับ/Timer/Counter เอง • เลือกเครื่องมือและ address แล้วแตะช่อง • TIM = เลือกเครื่องมือ TIM แล้วแตะช่องบนเส้นที่ต้องการแตกไปเข้า TIM (แตกที่ขอบขวาของช่อง, TIM อยู่ rung เดียวกับ coil ที่จะหน่วง) แล้วต่อ contact T ไว้หน้า coil เอง • CNT = เลือก CNT แล้วแตะช่อง output ท้าย rung (แถวบน = นับ CP, แถวล่าง = รีเซ็ต R) • "เส้นตั้ง" = แตะช่อง จะต่อลงแถวล่างที่ขอบขวาของช่องนั้น</small>
 <div class="bar" id="tools"></div>
 <div class="bar"><select id="addr"></select></div>
 <div id="extra"></div>
@@ -63,7 +66,7 @@ function fillAddr(){const v=$('addr').value;$('addr').innerHTML=Object.entries(A
 let BASE=null;
 function setNames(){
  BASE=BASE||{...ADDR};Object.assign(ADDR,BASE);
- const m=PROBS[P].seq.split(' ');m.forEach((x,i)=>ADDR['W11.0'+i]='Relay_'+x);
+ const m=PROBS[P].seq.split(' ').filter(Boolean);m.forEach((x,i)=>ADDR['W11.0'+i]='Relay_'+x);
  Object.assign(ADDR,{'W50.00':'Relay_con',['W11.0'+m.length]:'Reset'});
  try{NAMES=JSON.parse(localStorage.getItem(KEY+'_names'))||{}}catch(e){NAMES={}}
  Object.assign(ADDR,NAMES);fillAddr();
@@ -197,10 +200,13 @@ const PROBS=[
 })([],['A+','A-','B+','B-']);
 const BASIC=PROBS.length;
 // โจทย์ Timer/Counter: delay = {ลำดับขั้น(เริ่มที่ 0): วินาทีที่ต้องหน่วงก่อนเริ่มขั้นนั้น}, cycles = จำนวนรอบแล้วต้องหยุด
-const addTC=p=>{
+const taskText=p=>{
  const m=p.seq.split(' '),t=Object.entries(p.delay||{}).map(([i,d])=>`หลัง ${m[i-1]} หน่วง ${d} วินาที จึง ${m[i]}`);
  if(p.cycles)t.push(`ทำครบ ${p.cycles} รอบแล้วหยุด กด Start ใหม่ต้องทำได้อีก ${p.cycles} รอบ`);
- PROBS.push({...p,init:{A:0,B:0},task:t.join(' • '),n:`ข้อ ${PROBS.length+1}: ${p.seq} (${[p.delay&&'Timer',p.cycles&&'Counter'].filter(Boolean).join(' + ')})`});
+ return t.join(' • ');
+};
+const addTC=p=>{
+ PROBS.push({...p,init:{A:0,B:0},task:taskText(p),n:`ข้อ ${PROBS.length+1}: ${p.seq} (${[p.delay&&'Timer',p.cycles&&'Counter'].filter(Boolean).join(' + ')})`});
 };
 [{seq:'A+ A-',delay:{1:3}},{seq:'A+ B+ B- A-',delay:{2:2}},{seq:'A+ B+ B- A-',cycles:3}].forEach(addTC);
 const SINGLE_END=PROBS.length;
@@ -209,6 +215,43 @@ const SINGLE_END=PROBS.length;
  {seq:'A+ B+ B- A-',delay:{1:2,3:3},cycles:2},
  {seq:'B+ A+ A- B-',delay:{2:3},cycles:3},
  {seq:'A+ B+ A- B-',delay:{1:1,3:2},cycles:2}].forEach(addTC);
+// โจทย์กำหนดเอง: เลือกลำดับ + ติ๊ก Timer/Counter เอง (PROBS[CUSTOM] ถูกอัปเดตจาก CF)
+const CUSTOM=PROBS.length;
+PROBS.push({n:'โจทย์กำหนดเอง',custom:true,seq:'',init:{A:0,B:0},ok:false});
+let CF={seq:[],tim:false,cnt:false,delay:{},cycles:2};
+try{Object.assign(CF,JSON.parse(localStorage.getItem('ladder2_custom'))||{})}catch(e){}
+function cfApply(){
+ const p=PROBS[CUSTOM],s=CF.seq,n=s.length;
+ p.ok=n>0&&[...new Set(s.map(x=>x[0]))].every(c=>s.includes(c+'+')&&s.includes(c+'-'));
+ p.seq=s.join(' ');
+ const first=c=>{const x=s.find(m=>m[0]===c);return x&&x[1]==='-'?1:0};
+ p.init={A:first('A'),B:first('B')};
+ const d={};if(CF.tim)for(let i=1;i<n;i++)if(CF.delay[i]>0)d[i]=CF.delay[i];
+ p.delay=Object.keys(d).length?d:undefined;
+ p.cycles=CF.cnt&&CF.cycles>0?CF.cycles:undefined;
+ p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):''):'';
+ KEY='ladder2_c:'+JSON.stringify([p.seq,p.delay||0,p.cycles||0]);
+}
+function cfChange(){try{localStorage.setItem('ladder2_custom',JSON.stringify(CF))}catch(e){}
+ cfApply();load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[CUSTOM].task;renderCust()}
+function cfAdd(m){if(CF.seq.includes(m))return;CF.seq.push(m);cfChange()}
+function cfUndo(){CF.seq.pop();cfChange()}
+function cfClear(){CF.seq=[];cfChange()}
+function cfTog(k){CF[k]=!CF[k];cfChange()}
+function cfDelay(i,v){CF.delay[i]=Math.max(0,Math.round(Number(v)*10)/10)||0;cfChange()}
+function cfCycles(v){CF.cycles=Math.min(9999,Math.max(1,Math.round(Number(v))||1));cfChange()}
+function renderCust(){
+ const el=$('cust');if(P!==CUSTOM){el.innerHTML='';return}
+ const s=CF.seq,p=PROBS[CUSTOM];
+ let h='<div class="bar">'+['A+','A-','B+','B-'].map(m=>`<button ${s.includes(m)?'disabled':''} onclick="cfAdd('${m}')">${m}</button>`).join('')+'<button onclick="cfUndo()">⌫ ลบตัวท้าย</button><button onclick="cfClear()">ล้างลำดับ</button></div>';
+ h+=`<div>ลำดับ: <b>${s.join(' → ')||'(กดปุ่มด้านบนเพื่อเพิ่มขั้น)'}</b></div>`;
+ if(s.length&&!p.ok)h+='<div><small>ต้องมีทั้ง + และ - ของทุกกระบอกที่ใช้ จึงจะตรวจ/ดูเฉลยได้</small></div>';
+ else if(p.ok)h+=`<div><small>ท่าเริ่มต้น: A${p.init.A} B${p.init.B}</small></div>`;
+ h+=`<div class="bar"><label><input type="checkbox" ${CF.tim?'checked':''} onchange="cfTog('tim')"> Timer</label><label><input type="checkbox" ${CF.cnt?'checked':''} onchange="cfTog('cnt')"> Counter</label></div>`;
+ if(CF.tim)h+=s.length>1?s.slice(1).map((m,k)=>`<div>หน่วงก่อน ${m} (หลัง ${s[k]}) <input type="number" min="0" step="0.1" value="${CF.delay[k+1]||0}" onchange="cfDelay(${k+1},this.value)"> วินาที <small>0 = ไม่หน่วง</small></div>`).join(''):'<div><small>เพิ่มลำดับอย่างน้อย 2 ขั้นก่อน</small></div>';
+ if(CF.cnt)h+=`<div>นับ <input type="number" min="1" step="1" value="${CF.cycles}" onchange="cfCycles(this.value)"> รอบแล้วหยุด</div>`;
+ el.innerHTML=h;
+}
 const OUT={'A+':'100.00','A-':'100.01','B+':'100.02','B-':'100.03'};
 const done=m=>({'A0':'0.00','A1':'0.01','B0':'0.02','B1':'0.03'})[m[0]+(m[1]==='+'?1:0)];
 let P=0,S,timer=null,frame=0;
@@ -270,6 +313,7 @@ function scan(g){
  if(S.start)S.start--; if(S.stop)S.stop--;
 }
 function check(g){
+ if(PROBS[P].custom&&!PROBS[P].ok)return'❌ ยังกำหนดลำดับไม่ครบ';
  const keep=[S,live],pr=PROBS[P],want=pr.seq.split(' '),n=want.length;
  const total=pr.cycles?pr.cycles*n:3*n;
  reset();
@@ -314,13 +358,13 @@ function cylinders(){
 function status(){$('st').className=timer?'run':'';$('st').innerHTML=`${cylinders()}<div>เวลา ${(S.time/1000).toFixed(1)} s • ลำดับ: ${S.log.slice(-8).join(' ')} <b>${S.err}</b></div>`}
 function stopSim(){clearInterval(timer);timer=null;reset();$('run').textContent='▶ จำลอง';render();status()}
 function toggle(){if(timer)return stopSim();reset();$('run').textContent='■ หยุดจำลอง';frame=0;timer=setInterval(()=>{scan(prog);if(++frame%2===0)render();status()},DT)}
-function pick(i){P=+i;KEY='ladder2_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||''}
-$('extra').innerHTML=`<select onchange="pick(this.value)">${[['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div>
+function pick(i){P=+i;if(P===CUSTOM)cfApply();else KEY='ladder2_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||'';renderCust()}
+$('extra').innerHTML=`<select id="sel" onchange="pick(this.value)">${[['กำหนดเอง (เลือกลำดับเอง)',CUSTOM,CUSTOM+1],['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div><div id="cust"></div>
 <p><small>A1/B1 = ยืดสุด, A0/B0 = หดสุด • เริ่มต้นดูจากภาพกระบอกสูบ • ใช้ Start 0.06, Stop 0.07 (NC), รีเลย์ W50.00, W11.00-W11.04, Timer T0000-T0007, Counter C0000-C0007 • แตะวาง NO/NC/Coil/TIM/CNT แล้วพิมพ์ชื่อเองได้</small></p>
 <div class="bar"><button id="run" onclick="toggle()">▶ จำลอง</button><button onclick="S.start=3">Start</button><button onclick="S.stop=3">Stop</button>
 <button onclick="$('msg').textContent=check(prog)">ตรวจคำตอบ</button>
-<button onclick="if(confirm('เฉลยจะทับที่วาดไว้ ตกลง?')){prog=solve(PROBS[P]);stopSim()}">ดูเฉลย</button></div><div id="msg"></div>`;
-pick(0);
+<button onclick="if(PROBS[P].custom&&!PROBS[P].ok){alert('กำหนดลำดับให้ครบก่อน');return}if(confirm('เฉลยจะทับที่วาดไว้ ตกลง?')){prog=solve(PROBS[P]);stopSim()}">ดูเฉลย</button></div><div id="msg"></div>`;
+$('sel').value=CUSTOM;pick(CUSTOM);
 
 </script>
 </body>
