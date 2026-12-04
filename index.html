@@ -285,9 +285,15 @@ function solve(p){
  const m=p.seq.split(' '),n=m.length,R=i=>'W11.0'+i,no=a=>({t:'no',a}),nc=a=>({t:'nc',a}),w={t:'wire'},e={t:''};
  const f=(x,d)=>Array.from({length:COLS},(_,i)=>x[i]||d);
  const rung=(top,bot,v,coil,x)=>({cells:bot?[f(top,w),f(bot,e)]:[f(top,w)],v,coil,...x});
- const g=[rung([no(IO.Start),nc(IO.Stop),...(p.cycles?[nc('C0000')]:p.once?[nc(R(n))]:[])],[no('W50.00')],['0,1'],'W50.00')];
  const first=['A','B'].map(c=>done(c+(p.init[c]?'+':'-')));
- g.push(rung([no('W50.00'),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
+ const g=[];
+ if(p.once){
+  // รอบเดียว: ไม่มี Relay_con — Start + ท่าเริ่มต้น → R0 (ถือตัวเอง) ตัดด้วย Reset (W ตัวสุดท้าย) ไม่มี Stop
+  g.push(rung([no(IO.Start),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
+ }else{
+  g.push(rung([no(IO.Start),nc(IO.Stop),...(p.cycles?[nc('C0000')]:[])],[no('W50.00')],['0,1'],'W50.00'));
+  g.push(rung([no('W50.00'),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
+ }
  const dl=p.delay||{},tim={};
  Object.keys(dl).forEach((i,k)=>tim[i]='T000'+k);
  // รีเลย์ขั้นที่ i: ถ้ามีหน่วงเวลา TIM จะแตกจากเส้นก่อนถึง contact T ใน rung เดียวกับ coil รีเลย์
@@ -295,7 +301,7 @@ function solve(p){
   if(tim[i])g.push(rung([no(done(m[i-1])),no(R(i-1)),no(tim[i])],[no(R(i))],['0,1'],R(i),{tim:{a:tim[i],sv:dl[i]*10,r:0,c:2}}));
   else g.push(rung([no(done(m[i-1])),no(R(i-1))],[no(R(i))],['0,1'],R(i)));
  }
- if(p.cycles)g.push({cells:[f([no(R(n))],w),f([no(IO.Start),nc('W50.00')],w)],v:[],coil:'C0000',type:'cnt',sv:p.cycles});
+ if(p.cycles)g.push({cells:[f([no(R(n))],w),f([no(IO.Start)],w)],v:[],coil:'C0000',type:'cnt',sv:p.cycles});
  m.forEach((x,i)=>{if((p.sols||{})[x[0]]==='single'&&x[1]==='-')return;const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
  return g;
 }
