@@ -233,14 +233,15 @@ const SINGLE_END=PROBS.length;
 // โจทย์กำหนดเอง: เลือกลำดับ + ติ๊ก Timer/Counter เอง (PROBS[CUSTOM] ถูกอัปเดตจาก CF)
 const CUSTOM=PROBS.length;
 PROBS.push({n:'โจทย์กำหนดเอง',custom:true,seq:'',init:{A:0,B:0},ok:false});
-let CF={seq:[],tim:false,cnt:false,delay:{},cycles:2,mode:'cont',sol:'double'};
+let CF={seq:[],tim:false,cnt:false,delay:{},cycles:2,mode:'cont',solA:'double',solB:'double'};
 try{Object.assign(CF,JSON.parse(localStorage.getItem('ladder2_custom'))||{})}catch(e){}
+if(CF.sol){CF.solA=CF.solB=CF.sol;delete CF.sol}
 function cfApply(){
  const p=PROBS[CUSTOM],s=CF.seq,n=s.length;
  const cyl=[...new Set(s.map(x=>x[0]))];
- p.sol=CF.sol==='single'?'single':'double';p.once=CF.mode==='once';
+ p.sols={A:CF.solA==='single'?'single':'double',B:CF.solB==='single'?'single':'double'};p.once=CF.mode==='once';
  p.pairOk=n>0&&cyl.every(c=>s.includes(c+'+')&&s.includes(c+'-'));
- p.startOk=p.sol==='double'||cyl.every(c=>s.find(x=>x[0]===c)[1]==='+');
+ p.startOk=cyl.every(c=>p.sols[c]==='double'||s.find(x=>x[0]===c)[1]==='+');
  p.ok=p.pairOk&&p.startOk;
  p.seq=s.join(' ');
  const first=c=>{const x=s.find(m=>m[0]===c);return x&&x[1]==='-'?1:0};
@@ -248,8 +249,8 @@ function cfApply(){
  const d={};if(CF.tim)for(let i=1;i<n;i++)if(CF.delay[i]>0)d[i]=CF.delay[i];
  p.delay=Object.keys(d).length?d:undefined;
  p.cycles=CF.cnt&&!p.once&&CF.cycles>0?CF.cycles:undefined;
- p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):'')+(p.once?' • ทำ 1 รอบแล้วหยุด กด Start ใหม่ทำได้อีกรอบ':p.cycles?'':' • ทำต่อเนื่องจนกด Stop')+(p.sol==='single'?' • Single solenoid (ใช้เฉพาะ A+ B+ สปริงดึงกลับ)':' • Double solenoid (ใช้ A+ A- B+ B-)'):'';
- KEY='ladder2_c:'+JSON.stringify([p.seq,p.delay||0,p.cycles||0,p.once?1:0,p.sol]);
+ p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):'')+(p.once?' • ทำ 1 รอบแล้วหยุด กด Start ใหม่ทำได้อีกรอบ':p.cycles?'':' • ทำต่อเนื่องจนกด Stop')+' • โซลินอยด์ '+cyl.map(c=>c+': '+(p.sols[c]==='single'?'Single (คอยล์ '+c+'+ สปริงดึงกลับ)':'Double')).join(', '):'';
+ KEY='ladder2_c:'+JSON.stringify([p.seq,p.delay||0,p.cycles||0,p.once?1:0,p.sols]);
 }
 function cfChange(){try{localStorage.setItem('ladder2_custom',JSON.stringify(CF))}catch(e){}
  cfApply();load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[CUSTOM].task;renderCust()}
@@ -266,10 +267,10 @@ function renderCust(){
  let h='<div class="bar">'+['A+','A-','B+','B-'].map(m=>`<button ${s.includes(m)?'disabled':''} onclick="cfAdd('${m}')">${m}</button>`).join('')+'<button onclick="cfUndo()">⌫ ลบตัวท้าย</button><button onclick="cfClear()">ล้างลำดับ</button></div>';
  h+=`<div>ลำดับ: <b>${s.join(' → ')||'(กดปุ่มด้านบนเพื่อเพิ่มขั้น)'}</b></div>`;
  if(s.length&&!p.pairOk)h+='<div><small>ต้องมีทั้ง + และ - ของทุกกระบอกที่ใช้ จึงจะตรวจ/ดูเฉลยได้</small></div>';
- else if(s.length&&!p.startOk)h+='<div><small>Single solenoid: สปริงดึงกลับ กระบอกต้องเริ่มที่ท่าหด ดังนั้นขั้นแรกของแต่ละกระบอกต้องเป็น + (หรือเปลี่ยนเป็น Double)</small></div>';
+ else if(s.length&&!p.startOk)h+='<div><small>กระบอกที่เป็น Single solenoid สปริงดึงกลับ ต้องเริ่มที่ท่าหด ขั้นแรกของกระบอกนั้นต้องเป็น + (หรือเปลี่ยนกระบอกนั้นเป็น Double)</small></div>';
  else if(p.ok)h+=`<div><small>ท่าเริ่มต้น: A${p.init.A} B${p.init.B}</small></div>`;
  h+=`<div class="bar">โหมด: <label><input type="radio" name="cfm" ${CF.mode!=='once'?'checked':''} onchange="cfSet('mode','cont')"> ต่อเนื่อง (Continue)</label><label><input type="radio" name="cfm" ${CF.mode==='once'?'checked':''} onchange="cfSet('mode','once')"> รอบเดียว</label></div>`;
- h+=`<div class="bar">โซลินอยด์: <label><input type="radio" name="cfs" ${CF.sol!=='single'?'checked':''} onchange="cfSet('sol','double')"> Double (A+ A- แยกคอยล์)</label><label><input type="radio" name="cfs" ${CF.sol==='single'?'checked':''} onchange="cfSet('sol','single')"> Single (คอยล์ + เท่านั้น)</label></div>`;
+ ['A','B'].forEach(c=>{const k='sol'+c;h+=`<div class="bar">โซลินอยด์ ${c}: <label><input type="radio" name="cf${k}" ${CF[k]!=='single'?'checked':''} onchange="cfSet('${k}','double')"> Double (${c}+ ${c}- แยกคอยล์)</label><label><input type="radio" name="cf${k}" ${CF[k]==='single'?'checked':''} onchange="cfSet('${k}','single')"> Single (คอยล์ ${c}+ อย่างเดียว)</label></div>`});
  h+=`<div class="bar"><label><input type="checkbox" ${CF.tim?'checked':''} onchange="cfTog('tim')"> Timer</label>${p.once?'':`<label><input type="checkbox" ${CF.cnt?'checked':''} onchange="cfTog('cnt')"> Counter</label>`}</div>`;
  if(CF.tim)h+=s.length>1?s.slice(1).map((m,k)=>`<div>หน่วงก่อน ${m} (หลัง ${s[k]}) <input type="number" min="0" step="0.1" value="${CF.delay[k+1]||0}" onchange="cfDelay(${k+1},this.value)"> วินาที <small>0 = ไม่หน่วง</small></div>`).join(''):'<div><small>เพิ่มลำดับอย่างน้อย 2 ขั้นก่อน</small></div>';
  if(CF.cnt&&!p.once)h+=`<div>นับ <input type="number" min="1" step="1" value="${CF.cycles}" onchange="cfCycles(this.value)"> รอบแล้วหยุด</div>`;
@@ -293,7 +294,7 @@ function solve(p){
   else g.push(rung([no(done(m[i-1])),no(R(i-1))],[no(R(i))],['0,1'],R(i)));
  }
  if(p.cycles)g.push({cells:[f([no(R(n))],w),f([no(IO.Start),nc('W50.00')],w)],v:[],coil:'C0000',type:'cnt',sv:p.cycles});
- m.forEach((x,i)=>{if(p.sol==='single'&&x[1]==='-')return;const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
+ m.forEach((x,i)=>{if((p.sols||{})[x[0]]==='single'&&x[1]==='-')return;const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
  return g;
 }
 function reset(){S={bit:{},tc:{},time:0,begin:{},times:[],pos:{...PROBS[P].init},log:[],start:0,stop:0,err:''};live=null}
@@ -325,7 +326,7 @@ function scan(g){
   } else b[r.coil]=on;
  }return s});
  for(const c of['A','B']){
-  const single=PROBS[P].sol==='single',f=b[OUT[c+'+']],r=single?false:b[OUT[c+'-']];
+  const single=(PROBS[P].sols||{})[c]==='single',f=b[OUT[c+'+']],r=single?false:b[OUT[c+'-']];
   if(f&&r){S.err='กระบอก '+c+' ถูกสั่ง + และ - พร้อมกัน';continue}
   const d=f?1:single?-1:r?-1:0;
   if(!d||(d>0&&p[c]>=1)||(d<0&&p[c]<=0))continue;
@@ -362,7 +363,7 @@ function check(g){
    const more=S.log.slice(total);
    if(more.length!==total||more.some((x,k)=>x!==want[k%n]))return`❌ กด Start รอบใหม่ ต้องทำได้อีก ${cyc} รอบแล้วหยุด (ได้ ${more.length} ขั้น จากที่ต้องได้ ${total})`;
   }
-  return'✅ ถูกต้อง '+(pr.once?'ทำรอบเดียวแล้วหยุด กด Start ใหม่ได้อีกรอบ':pr.cycles?`ครบ ${pr.cycles} รอบแล้วหยุด`:'ลำดับครบและวนรอบได้ต่อเนื่อง')+(pr.sol==='single'?' (Single solenoid)':'')+(pr.delay?' เวลาหน่วงถูกต้อง':'');
+  return'✅ ถูกต้อง '+(pr.once?'ทำรอบเดียวแล้วหยุด กด Start ใหม่ได้อีกรอบ':pr.cycles?`ครบ ${pr.cycles} รอบแล้วหยุด`:'ลำดับครบและวนรอบได้ต่อเนื่อง')+(pr.sols&&Object.values(pr.sols).includes('single')?' (มี Single solenoid)':'')+(pr.delay?' เวลาหน่วงถูกต้อง':'');
  };
  const result=judge();[S,live]=keep;return result;
 }
