@@ -20,6 +20,7 @@ svg .live{stroke:#4e4}
 svg text.sm{font-size:9px;fill:#aaa}
 svg rect{fill:transparent;stroke:#333;stroke-dasharray:2 4}
 small{color:#aaa}
+.pin{padding:6px 8px;margin:2px;font-size:13px}.pin.e{border-color:#d55}.pin.p{border-color:#ccc}.pin.sel{background:#1a6;color:#fff}.wg{margin:6px 0;font-size:13px}
 input[type=number]{background:#2b2b2b;color:#eee;border:1px solid #555;border-radius:6px;padding:6px;font-size:14px;width:70px}
 label{margin-right:12px;font-size:14px}
 #cust{margin:8px 0;padding:6px;border:1px dashed #666;border-radius:8px;font-size:14px}#cust:empty{display:none}#cust .bar{margin:6px 0}
@@ -262,6 +263,7 @@ function cfTog(k){CF[k]=!CF[k];cfChange()}
 function cfDelay(i,v){CF.delay[i]=Math.max(0,Math.round(Number(v)*10)/10)||0;cfChange()}
 function cfCycles(v){CF.cycles=Math.min(9999,Math.max(1,Math.round(Number(v))||1));cfChange()}
 function renderCust(){
+ renderW();
  const el=$('cust');if(P!==CUSTOM){el.innerHTML='';return}
  const s=CF.seq,p=PROBS[CUSTOM];
  let h='<div class="bar">'+['A+','A-','B+','B-'].map(m=>`<button ${s.includes(m)?'disabled':''} onclick="cfAdd('${m}')">${m}</button>`).join('')+'<button onclick="cfUndo()">⌫ ลบตัวท้าย</button><button onclick="cfClear()">ล้างลำดับ</button></div>';
@@ -312,7 +314,8 @@ function solveRung(g,bit){
 }
 function scan(g){
  const b=S.bit,p=S.pos;S.time+=DT;
- Object.assign(b,{[IO.A0]:p.A===0,[IO.A1]:p.A===1,[IO.B0]:p.B===0,[IO.B1]:p.B===1,[IO.Start]:S.start>0,[IO.Stop]:S.stop>0});
+ if(WR.on){const E=wEval(S.outs||[]);IN8.forEach(a=>b[a]=E.inp.has(a));if(E.err)S.err=E.err}
+ else Object.assign(b,{[IO.A0]:p.A===0,[IO.A1]:p.A===1,[IO.B0]:p.B===0,[IO.B1]:p.B===1,[IO.Start]:S.start>0,[IO.Stop]:S.stop>0});
  live=g.map(r=>{const s=solveRung(r,b);
  if(r.tim){const q=S.tc[r.tim.a]||(S.tc[r.tim.a]={t:0,n:0,prev:false,done:false}),on=s.has(r.tim.r+','+r.tim.c);
   q.t=on?Math.min(q.t+DT,r.tim.sv*DT):0;q.done=q.t>=r.tim.sv*DT;b[r.tim.a]=q.done}
@@ -325,13 +328,15 @@ function scan(g){
    b[r.coil]=q.done;
   } else b[r.coil]=on;
  }return s});
+ let WD=null;
+ if(WR.on){S.outs=OUT6.filter(a=>b[a]);const E=wEval(S.outs);if(E.err)S.err=E.err;WD=wDir(E.coil)}
  for(const c of['A','B']){
-  const single=(PROBS[P].sols||{})[c]==='single',f=b[OUT[c+'+']],r=single?false:b[OUT[c+'-']];
+  const single=(PROBS[P].sols||{})[c]==='single',f=WD?0:b[OUT[c+'+']],r=WD||single?false:b[OUT[c+'-']];
   if(f&&r){S.err='กระบอก '+c+' ถูกสั่ง + และ - พร้อมกัน';continue}
-  const d=f?1:single?-1:r?-1:0;
+  const d=WD?WD[c].d:f?1:single?-1:r?-1:0,st=WD?WD[c].st:.1;
   if(!d||(d>0&&p[c]>=1)||(d<0&&p[c]<=0))continue;
   if(p[c]===0||p[c]===1)S.begin[c]=S.time;
-  p[c]=Math.round((p[c]+d*.1)*10)/10;
+  p[c]=Math.round((p[c]+d*st)*100)/100;
   if(p[c]===(d>0?1:0)){S.log.push(c+(d>0?'+':'-'));S.times.push({start:S.begin[c],end:S.time})}
  }
  if(S.start)S.start--; if(S.stop)S.stop--;
@@ -365,11 +370,11 @@ function check(g){
   }
   return'✅ ถูกต้อง '+(pr.once?'ทำรอบเดียวแล้วหยุด กด Start ใหม่ได้อีกรอบ':pr.cycles?`ครบ ${pr.cycles} รอบแล้วหยุด`:'ลำดับครบและวนรอบได้ต่อเนื่อง')+(pr.sols&&Object.values(pr.sols).includes('single')?' (มี Single solenoid)':'')+(pr.delay?' เวลาหน่วงถูกต้อง':'');
  };
- const result=judge();[S,live]=keep;return result;
+ let result=judge();[S,live]=keep;if(WR.on&&result.startsWith('❌ หยุด'))result+=' — ตรวจการต่อสายไฟ/สายลมด้วย';return result;
 }
 // ภาพกระบอกสูบพร้อมไฟเซนเซอร์
 function cylinders(){
- return `<svg class="cyl" viewBox="0 0 340 124">`+['A','B'].map((c,i)=>{
+ wLive();return `<svg class="cyl" viewBox="0 0 340 124">`+['A','B'].map((c,i)=>{
   const v=S.pos[c],y=i*62,x=34+v*100;
   const led=(cx,k,on)=>`<circle cx="${cx}" cy="${y+12}" r="6" class="${on?'lit':''}"/><text x="${cx+(k?-20:20)}" y="${y+16}">${c}${k}</text>`;
   return `<text x="12" y="${y+40}">${c}</text><rect x="30" y="${y+22}" width="126" height="28" rx="3"/>`
@@ -382,6 +387,142 @@ function cylinders(){
 function status(){$('st').className=timer?'run':'';$('st').innerHTML=`${cylinders()}<div>เวลา ${(S.time/1000).toFixed(1)} s • ลำดับ: ${S.log.slice(-8).join(' ')} <b>${S.err}</b></div>`}
 function stopSim(){clearInterval(timer);timer=null;reset();$('run').textContent='▶ จำลอง';render();status()}
 function toggle(){if(timer)return stopSim();reset();$('run').textContent='■ หยุดจำลอง';frame=0;timer=setInterval(()=>{scan(prog);if(++frame%2===0)render();status()},DT)}
+// ===== บอร์ดต่อสาย: PLC + นิวเมติก (ต่อผิด = ไม่ทำงาน) =====
+let WR={on:false,w:[]},wsel=null;
+try{Object.assign(WR,JSON.parse(localStorage.getItem('ladder2_wire'))||{})}catch(e){}
+const IN8=[...Array(8)].map((_,i)=>'0.0'+i),OUT6=[...Array(6)].map((_,i)=>'100.0'+i);
+const SENS={A:'L',B:'P'};
+function wGroups(){
+ const s=PROBS[P].sols||{},G=[
+  ['แหล่งจ่าย +24V',[['V24','1','e'],['V24b','2','e'],['V24c','3','e'],['V24d','4','e']]],
+  ['แหล่งจ่าย 0V',[['V0','1','e'],['V0b','2','e'],['V0c','3','e'],['V0d','4','e']]],
+  ['ลมอัด',[['AIR','AIR','p']]],
+  ['PLC อินพุต',[['ICOM','−','e'],...IN8.map(a=>['I'+a,a,'e'])]],
+  ['PLC เอาต์พุต',[['OCOM','+','e'],...OUT6.map(a=>['O'+a,a,'e'])]],
+  ['ปุ่ม Start',[['SB13','13 NO','e'],['SB14','14 NO','e'],['SB31','31 NC','e'],['SB32','32 NC','e']]],
+  ['ปุ่ม Stop',[['SP13','13 NO','e'],['SP14','14 NO','e'],['SP31','31 NC','e'],['SP32','32 NC','e']]]];
+ ['A','B'].forEach(c=>{
+  [0,1].forEach(k=>G.push(SENS[c]==='L'?[c+k+' ลิมิตสวิตช์',[['L'+c+k+'_C','COM','e'],['L'+c+k+'_NO','NO','e']]]:[c+k+' เซนเซอร์',[['P'+c+k+'_P','+','e'],['P'+c+k+'_N','−','e'],['P'+c+k+'_O','OUT','e']]]));
+  ['+','-'].forEach(m=>{if(m==='+'||s[c]!=='single')G.push(['โซลินอยด์ '+c+m,[['Y'+c+m+'_P','+','e'],['Y'+c+m+'_N','−','e']]])});
+  G.push(['วาล์ว '+c,[['V'+c+'_P','P','p'],['V'+c+'_2','2 (ยืด)','p'],['V'+c+'_4','4 (หด)','p']]]);
+  G.push(['กระบอก '+c,[['C'+c+'_1','ท้าย (ยืด)','p'],['C'+c+'_2','หัว (หด)','p']]]);
+  [1,2].forEach(k=>G.push(['One-way flow '+c+k,[['F'+c+k+'_I','เข้า','p'],['F'+c+k+'_O','ออก','p']]]));
+ });return G}
+const PK={};wGroups().forEach(g=>g[1].forEach(x=>PK[x[0]]=x[2]));
+function uf(){const par={},f=x=>{if(par[x]===undefined)par[x]=x;return par[x]===x?x:(par[x]=f(par[x]))};return[f,(a,b)=>{par[f(a)]=f(b)}]}
+// ไฟฟ้า: รวมขาที่ต่อสายถึงกัน + สวิตช์ที่ปิดอยู่ แล้วดูว่าขาไหนอยู่เน็ตเดียวกับ 24V/0V
+function wEval(outs){
+ const[f,u]=uf(),pos=S.pos,r={inp:new Set(),coil:new Set(),err:''};
+ ['b','c','d'].forEach(x=>{u('V24','V24'+x);u('V0','V0'+x)});
+ WR.w.forEach(([a,b])=>PK[a]==='e'&&u(a,b));
+ [['SB13','SB14',S.start>0],['SB31','SB32',!(S.start>0)],['SP13','SP14',S.stop>0],['SP31','SP32',!(S.stop>0)],['LA0_C','LA0_NO',pos.A===0],['LA1_C','LA1_NO',pos.A===1]].forEach(([a,b,c])=>c&&u(a,b));
+ outs.forEach(a=>u('O'+a,'OCOM'));
+ [0,1].filter(k=>pos.B===k&&f('PB'+k+'_P')===f('V24')&&f('PB'+k+'_N')===f('V0')).forEach(k=>u('PB'+k+'_O','V24'));
+ if(f('V24')===f('V0'))r.err='ลัดวงจร: +24V ต่อชน 0V';
+ if(f('ICOM')===f('V0'))IN8.forEach(a=>f('I'+a)===f('V24')&&r.inp.add(a));
+ ['A+','A-','B+','B-'].forEach(k=>f('Y'+k+'_P')===f('V24')&&f('Y'+k+'_N')===f('V0')&&r.coil.add(k));
+ return r;
+}
+// ลม: ลมต้องถึงวาล์ว, ท่อ 2/4 ต้องต่อครบทั้งสองเส้นไปที่กระบอก (ต่อสลับ = วิ่งกลับทิศ)
+function wDir(coil){
+ const[f,u]=uf(),sols=PROBS[P].sols||{},o={};
+ WR.w.forEach(([a,b])=>PK[a]==='p'&&u(a,b));
+ ['A','B'].forEach(c=>{
+  [1,2].forEach(k=>u('F'+c+k+'_I','F'+c+k+'_O'));
+  const pl=coil.has(c+'+'),mi=coil.has(c+'-');o[c]={d:0,st:.1};
+  const port=pl&&mi?0:pl?'2':(mi||sols[c]==='single')?'4':0;
+  if(!port||f('V'+c+'_P')!==f('AIR'))return;
+  const a=f('V'+c+'_'+port),b=f('V'+c+'_'+(port==='2'?'4':'2')),c1=f('C'+c+'_1'),c2=f('C'+c+'_2');
+  if(a===c1&&b===c2)o[c].d=1;else if(a===c2&&b===c1)o[c].d=-1;else return;
+  if([1,2].some(k=>[c1,c2].includes(f('F'+c+k+'_I'))))o[c].st=.05;
+ });return o;
+}
+const wSave=()=>{try{localStorage.setItem('ladder2_wire',JSON.stringify(WR))}catch(e){}stopSim();renderW()};
+function wpin(id){
+ if(!wsel){wsel=id}else if(wsel===id){wsel=null}
+ else if(PK[wsel]!==PK[id]){alert('สายไฟต่อกับสายลมไม่ได้');wsel=null}
+ else{if(!WR.w.some(w=>(w[0]===wsel&&w[1]===id)||(w[0]===id&&w[1]===wsel)))WR.w.push([wsel,id]);wsel=null;wSave();return}
+ renderW();
+}
+const wdel=i=>{WR.w.splice(i,1);wSave()};
+function wAuto(){
+ const s=PROBS[P].sols||{};let a=0,b=0;
+ const p24=()=>['V24','V24b','V24c','V24d'][a++%4],p0=()=>['V0','V0b','V0c','V0d'][b++%4];
+ const w=[['ICOM',p0()],['OCOM',p24()],['SB13',p24()],['SB14','I'+IO.Start],['SP13',p24()],['SP14','I'+IO.Stop]];
+ ['A','B'].forEach(c=>{
+  [0,1].forEach(k=>{const i='I'+IO[c+k];SENS[c]==='L'?w.push(['L'+c+k+'_C',p24()],['L'+c+k+'_NO',i]):w.push(['P'+c+k+'_P',p24()],['P'+c+k+'_N',p0()],['P'+c+k+'_O',i])});
+  w.push(['V'+c+'_P','AIR'],['V'+c+'_2','F'+c+'1_I'],['F'+c+'1_O','C'+c+'_1'],['V'+c+'_4','F'+c+'2_I'],['F'+c+'2_O','C'+c+'_2']);
+  ['+','-'].forEach(m=>{if(m==='+'||s[c]!=='single')w.push(['Y'+c+m+'_P','O'+IO[c+m]],['Y'+c+m+'_N',p0()])})});
+ if(!w.every(x=>!/^[IO]\d/.test(x[1])||/^[IO](0\.0[0-7]|100\.0[0-5])$/.test(x[1]))){alert('ที่อยู่ในตาราง I/O อยู่นอกขาของ PLC (อินพุต 0.00-0.07, เอาต์พุต 100.00-100.05)');return}
+ WR.w=w;WR.on=true;wSave();
+}
+function wLayout(){
+ const s=PROBS[P].sols||{},pos={},art=[];
+ const T=(x,y,v,a='middle',z=9)=>`<text x="${x}" y="${y}" font-size="${z}" text-anchor="${a}" fill="currentColor">${v}</text>`;
+ const box=(x,y,w,h,l)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="none" stroke="currentColor" opacity=".4"/>`+T(x+8,y+14,l,'start',11);
+ const pin=(id,x,y,l,dy=15)=>{pos[id]=[x,y];if(l)art.push(T(x,y+dy,l,'middle',8))};
+ // โมดูลปุ่ม (แบบ Festo): +24V หลายจุดด้านบน, Start, Stop, 0V หลายจุดด้านล่าง
+ art.push(box(8,6,290,200,'โมดูลปุ่ม + แหล่งจ่าย'));
+ art.push('<line x1="40" y1="40" x2="266" y2="40" stroke="#e55" opacity=".6"/><line x1="40" y1="188" x2="266" y2="188" stroke="#4af" opacity=".6"/>');
+ ['V24','V24b','V24c','V24d'].forEach((id,n)=>pin(id,50+66*n,40,'+24V',-10));
+ ['V0','V0b','V0c','V0d'].forEach((id,n)=>pin(id,50+66*n,188,'0V',-10));
+ [['SB','Start',60],['SP','Stop',190]].forEach(([k,n,x])=>{art.push(T(x+30,62,n,'middle',11),T(x,77,'NO','middle',8),T(x+60,77,'NC','middle',8));
+  [['13',x,90],['14',x,138],['31',x+60,90],['32',x+60,138]].forEach(([l,px,y])=>pin(k+l,px,y,l))});
+ art.push(box(308,6,84,70,'ลมอัด'));pin('AIR',350,46,'AIR');
+ // กระบอกสูบ: A ซ้าย (ลิมิตสวิตช์) / B ขวา (เซนเซอร์)
+ ['A','B'].forEach((c,k)=>{
+  const x0=k?206:8,y0=226;
+  art.push(box(x0,y0,186,156,'กระบอก '+c+(SENS[c]==='L'?' • ลิมิตสวิตช์':' • เซนเซอร์')));
+  art.push(`<rect x="${x0+30}" y="${y0+54}" width="70" height="26" fill="none" stroke="currentColor"/><g id="pc${c}"><rect x="${x0+32}" y="${y0+56}" width="8" height="22" fill="#7e6fd6"/><line x1="${x0+40}" y1="${y0+67}" x2="${x0+120}" y2="${y0+67}" stroke="currentColor" stroke-width="4"/></g>`);
+  pin('C'+c+'_1',x0+45,y0+40,'ท้าย',-9);pin('C'+c+'_2',x0+88,y0+40,'หัว',-9);
+  [0,1].forEach(q=>{
+   const bx=x0+(q?96:12);art.push(T(bx+(SENS[c]==='L'?26:22),y0+102,c+q+(q?' (ยืด)':' (หด)'),'middle',9));
+   if(SENS[c]==='L'){pin('L'+c+q+'_C',bx+8,y0+122,'COM');pin('L'+c+q+'_NO',bx+44,y0+122,'NO')}
+   else{pin('P'+c+q+'_P',bx,y0+122,'+');pin('P'+c+q+'_N',bx+22,y0+122,'−');pin('P'+c+q+'_O',bx+44,y0+122,'OUT')}
+  });
+ });
+ // แถวกลาง: one-way flow ของทั้งสองกระบอก
+ ['A','B'].forEach((c,k)=>{
+  const x0=k?206:8,y0=398;
+  art.push(box(x0,y0,186,92,'one-way flow '+c));
+  [1,2].forEach(q=>{const bx=x0+(q===1?18:108);art.push(T(bx+22,y0+34,q===1?'F'+c+'1 ท่อยืด':'F'+c+'2 ท่อหด'));
+   pin('F'+c+q+'_I',bx,y0+60,'เข้า');pin('F'+c+q+'_O',bx+46,y0+60,'ออก')});
+ });
+ // แถวล่าง: PLC (ซ้าย) | วาล์ว+โซลินอยด์ A | วาล์ว+โซลินอยด์ B
+ const y=508;
+ art.push(box(8,y,142,262,'PLC CP1E'));
+ pin('ICOM',26,y+42,'',0);art.push(T(36,y+45,'−','start',11));pin('OCOM',132,y+42,'',0);art.push(T(122,y+45,'+','end',11));
+ IN8.forEach((a,n)=>{pin('I'+a,26,y+72+24*n,'',0);art.push(T(36,y+75+24*n,a,'start'))});
+ OUT6.forEach((a,n)=>{pin('O'+a,132,y+72+24*n,'',0);art.push(T(122,y+75+24*n,a,'end'))});
+ ['A','B'].forEach((c,k)=>{
+  const x0=k?282:160;
+  art.push(box(x0,y,112,262,'วาล์ว '+c));
+  pin('V'+c+'_P',x0+18,y+56,'P');pin('V'+c+'_2',x0+56,y+56,'2 ยืด');pin('V'+c+'_4',x0+94,y+56,'4 หด');
+  art.push(T(x0+56,y+104,'โซลินอยด์ '+c+'+'));pin('Y'+c+'+_P',x0+30,y+128,'+');pin('Y'+c+'+_N',x0+82,y+128,'−');
+  if(s[c]!=='single'){art.push(T(x0+56,y+184,'โซลินอยด์ '+c+'-'));pin('Y'+c+'-_P',x0+30,y+208,'+');pin('Y'+c+'-_N',x0+82,y+208,'−')}
+  else art.push(T(x0+56,y+190,'(Single ไม่มีคอยล์ -)','middle',8));
+ });
+ return{pos,art:art.join('')};
+}
+function renderW(){
+ const el=$('wbody');if(!el)return;
+ const G=wGroups(),LB={};G.forEach(g=>g[1].forEach(x=>LB[x[0]]=g[0]+' '+x[1]));
+ const cnt=id=>WR.w.filter(w=>w[0]===id||w[1]===id).length,{pos,art}=wLayout();
+ const col=(a,b)=>PK[a]==='p'?'#cfd8dc':(a==='V24'||b==='V24')?'#e53935':(a==='V0'||b==='V0')?'#1e88e5':'#f9a825';
+ const wires=WR.w.filter(([a,b])=>pos[a]&&pos[b]).map(([a,b],i)=>{
+  const[x1,y1]=pos[a],[x2,y2]=pos[b],dx=x2-x1,dy=y2-y1,k=((i%3)-1)*.2+.12;
+  return `<path d="M${x1} ${y1}Q${(x1+x2)/2-dy*k} ${(y1+y2)/2+dx*k} ${x2} ${y2}" fill="none" stroke="${col(a,b)}" stroke-width="2.2" ${PK[a]==='p'?'stroke-dasharray="5 3"':''} opacity=".9"/>`}).join('');
+ const pins=Object.entries(pos).map(([id,[x,y]])=>`<circle cx="${x}" cy="${y}" r="6" fill="${wsel===id?'#1a6':cnt(id)?'#555':'#222'}" stroke="${PK[id]==='p'?'#ddd':/^V0/.test(id)?'#4af':'#e55'}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="11" fill="transparent" onclick="wpin('${id}')"/>`).join('');
+ el.innerHTML=`<label><input type="checkbox" ${WR.on?'checked':''} onchange="WR.on=this.checked;wSave()"> ใช้การต่อสายจริง (ปิด = ใช้ตาราง I/O)</label>
+<div><small>${wsel?'เลือก: <b>'+LB[wsel]+'</b> — แตะอีกขาเพื่อต่อสาย (แตะขาเดิมเพื่อยกเลิก)':'แตะวงกลมขาแรก แล้วแตะขาที่สอง • เส้นแดง/น้ำเงิน/ส้ม = สายไฟ, เส้นขาวประ = สายลม'}</small></div>
+<svg viewBox="0 0 400 780" style="width:100%;max-width:420px">${wires}${art}${pins}</svg>
+<div><small>ขา − ของอินพุตต่อ 0V • ขา + ของเอาต์พุตต่อ +24V • ที่อยู่ใน ladder ต้องตรงกับขา PLC ที่เสียบ • ท่อลมต่อครบทั้งช่อง 2 และ 4 • สายไฟต่อกับสายลมไม่ได้</small></div>
+<div class="bar"><button onclick="wAuto()">ต่อสายให้ถูกตามตาราง I/O</button><button onclick="wsel=null;WR.w=[];wSave()">ล้างสายทั้งหมด</button><button onclick="wsel=null;renderW()">ยกเลิกที่เลือก</button></div>
+<div class="wg"><b>สายที่ต่อ (แตะเพื่อลบ)</b> `+(WR.w.map(([a,b],i)=>`<button class="pin ${PK[a]}" onclick="wdel(${i})">${LB[a]||a} ↔ ${LB[b]||b} ✕</button>`).join('')||'<small>ยังไม่มีสาย</small>')+`</div>
+<details><summary>ต่อด้วยปุ่ม (แบบรายการ)</summary>`+G.map(([n,ps])=>`<div class="wg"><b>${n}</b> `+ps.map(([id,l,k])=>`<button class="pin ${k} ${wsel===id?'sel':''}" onclick="wpin('${id}')">${l}${cnt(id)?' ·'+cnt(id):''}</button>`).join('')+'</div>').join('')+'</details>';
+ wLive();
+}
+function wLive(){['A','B'].forEach(c=>{const e=$('pc'+c);if(e&&e.setAttribute&&S&&S.pos)e.setAttribute('transform','translate('+S.pos[c]*60+',0)')})}
 function renderIO(){
  $('iobody').innerHTML='<small>ตั้งที่อยู่จริงของแต่ละสัญญาณ รูปแบบ Channel.Bit เช่น 0.01 หรือ 100.02 แล้ววาด ladder ด้วยที่อยู่เหล่านี้</small><div>'+Object.entries(IO).map(([k,a])=>`<label>${k} <input type="text" value="${a}" style="width:72px" onchange="ioSet('${k}',this.value)"></label>`).join('')+'</div><button onclick="ioReset()">คืนค่าเริ่มต้น</button>';
 }
@@ -395,7 +536,7 @@ function ioSet(k,v){
 function ioReset(){Object.assign(IO,IO0);ioSave()}
 function ioSave(){try{localStorage.setItem('ladder2_io',JSON.stringify(IO))}catch(e){}setNames();renderIO();stopSim();if(P===CUSTOM)$('task').textContent=PROBS[P].task||''}
 function pick(i){P=+i;if(P===CUSTOM)cfApply();else KEY='ladder2_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||'';renderCust()}
-$('extra').innerHTML=`<select id="sel" onchange="pick(this.value)">${[['กำหนดเอง (เลือกลำดับเอง)',CUSTOM,CUSTOM+1],['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div><div id="cust"></div><details id="iop"><summary>กำหนด I/O (ที่อยู่ของเซนเซอร์ / ปุ่ม / เอาต์พุต)</summary><div id="iobody"></div></details>
+$('extra').innerHTML=`<select id="sel" onchange="pick(this.value)">${[['กำหนดเอง (เลือกลำดับเอง)',CUSTOM,CUSTOM+1],['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div><div id="cust"></div><details id="iop"><summary>กำหนด I/O (ที่อยู่ของเซนเซอร์ / ปุ่ม / เอาต์พุต)</summary><div id="iobody"></div></details><details id="wp"><summary>🔌 บอร์ดต่อสาย (PLC / นิวเมติก)</summary><div id="wbody"></div></details>
 <p><small>A1/B1 = ยืดสุด, A0/B0 = หดสุด • เริ่มต้นดูจากภาพกระบอกสูบ • ใช้ Start 0.06, Stop 0.07 (NC), รีเลย์ W50.00, W11.00-W11.04, Timer T0000-T0007, Counter C0000-C0007 • แตะวาง NO/NC/Coil/TIM/CNT แล้วพิมพ์ชื่อเองได้</small></p>
 <div class="bar"><button id="run" onclick="toggle()">▶ จำลอง</button><button onclick="S.start=3">Start</button><button onclick="S.stop=3">Stop</button>
 <button onclick="$('msg').textContent=check(prog)">ตรวจคำตอบ</button>
