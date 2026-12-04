@@ -251,7 +251,7 @@ function cfApply(){
  p.delay=Object.keys(d).length?d:undefined;
  p.cycles=CF.cnt&&!p.once&&CF.cycles>0?CF.cycles:undefined;
  p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):'')+(p.once?' • ทำ 1 รอบแล้วหยุด กด Start ใหม่ทำได้อีกรอบ':p.cycles?'':' • ทำต่อเนื่องจนกด Stop')+' • โซลินอยด์ '+cyl.map(c=>c+': '+(p.sols[c]==='single'?'Single (คอยล์ '+c+'+ สปริงดึงกลับ)':'Double')).join(', '):'';
- KEY='ladder2_c:'+JSON.stringify([p.seq,p.delay||0,p.cycles||0,p.once?1:0,p.sols]);
+ KEY='ladder2_custom_prog'; // โปรแกรมเดียวใช้ต่อเนื่องทุกครั้งที่แก้โจทย์ (รอบเดียว → ต่อเนื่อง → เพิ่ม Timer/Counter)
 }
 function cfChange(){try{localStorage.setItem('ladder2_custom',JSON.stringify(CF))}catch(e){}
  cfApply();load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[CUSTOM].task;renderCust()}
