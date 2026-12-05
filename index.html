@@ -51,7 +51,18 @@ const COLS=5,W=56,H=50,OW=76,DT=100;
 const IO0={A0:'0.00',A1:'0.01',B0:'0.02',B1:'0.03',Start:'0.06',Stop:'0.07','A+':'100.00','A-':'100.01','B+':'100.02','B-':'100.03'};
 const IO={...IO0};
 try{Object.assign(IO,JSON.parse(localStorage.getItem('ladder2_io'))||{})}catch(e){}
+const REL0={con:'W50.00',r:Array.from({length:10},(_,i)=>'W11.0'+i)};
+const REL={con:REL0.con,r:[...REL0.r]};
+try{const q=JSON.parse(localStorage.getItem('ladder2_rel'));if(q&&q.con)REL.con=q.con;if(q&&Array.isArray(q.r))q.r.forEach((a,i)=>{if(a)REL.r[i]=a})}catch(e){}
 const ADDR={};
+// เปลี่ยนที่อยู่ในโปรแกรมที่วาดไว้ทั้งหมด (โปรแกรมปัจจุบัน + ที่เซฟไว้ของทุกโจทย์) ตามตาราง map {เก่า:ใหม่}
+function remapAll(map){
+ const walk=o=>{if(Array.isArray(o))o.forEach(walk);else if(o&&typeof o==='object'){for(const k in o){if((k==='a'||k==='coil')&&typeof o[k]==='string'&&map[o[k]])o[k]=map[o[k]];else walk(o[k])}}};
+ walk(prog);
+ try{localStorage.setItem(KEY,JSON.stringify(prog))}catch(e){}
+ try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!/^ladder2(_p\d+)?$/.test(k)||k===KEY)continue;const j=JSON.parse(localStorage.getItem(k));walk(j);localStorage.setItem(k,JSON.stringify(j))}
+  const nk=localStorage.getItem(KEY+'_names');if(nk){const N=JSON.parse(nk),M={};for(const a in N)M[map[a]||a]=N[a];localStorage.setItem(KEY+'_names',JSON.stringify(M))}}catch(e){}
+}
 const TOOLS={no:'-| |- NO',nc:'-|/|- NC',wire:'— เส้นนอน',v:'│ เส้นตั้ง',coil:'( ) Coil',tim:'TIM (แตกจากเส้น)',cnt:'CNT',del:'ลบ'};
 let NAMES={},tool='no',live=null,KEY='ladder2';
 const newRung=()=>({cells:[Array.from({length:COLS},()=>({t:'wire'}))],v:[],coil:''});
@@ -68,8 +79,8 @@ function baseNames(){const b={};Object.entries(IO).forEach(([k,a])=>b[a]=k);for(
 function setNames(){
  for(const k in ADDR)delete ADDR[k];
  Object.assign(ADDR,baseNames());
- const m=PROBS[P].seq.split(' ').filter(Boolean);m.forEach((x,i)=>ADDR['W11.0'+i]='Relay_'+x);
- Object.assign(ADDR,{'W50.00':'Relay_con',['W11.0'+m.length]:'Reset'});
+ const m=PROBS[P].seq.split(' ').filter(Boolean);m.forEach((x,i)=>ADDR[REL.r[i]]='Relay_'+x);
+ Object.assign(ADDR,{[REL.con]:'Relay_con',[REL.r[m.length]]:'Reset'});
  try{NAMES=JSON.parse(localStorage.getItem(KEY+'_names'))||{}}catch(e){NAMES={}}
  Object.assign(ADDR,NAMES);
 }
@@ -240,9 +251,9 @@ if(CF.sol){CF.solA=CF.solB=CF.sol;delete CF.sol}
 function cfApply(){
  const p=PROBS[CUSTOM],s=CF.seq,n=s.length;
  const cyl=[...new Set(s.map(x=>x[0]))];
- p.sols={A:CF.solA==='single'?'single':'double',B:CF.solB==='single'?'single':'double'};p.once=CF.mode==='once';
+ const sv=(v,c)=>{if(v!=='single'&&v!=='singleM')return'double';const f=s.find(x=>x[0]===c);return f?(f[1]==='-'?'singleM':'single'):'double'};p.sols={A:sv(CF.solA,'A'),B:sv(CF.solB,'B')};['A','B'].forEach(c=>{if(!s.some(x=>x[0]===c))p.sols[c]='double'});p.once=CF.mode==='once';
  p.pairOk=n>0&&cyl.every(c=>s.includes(c+'+')&&s.includes(c+'-'));
- p.startOk=cyl.every(c=>p.sols[c]==='double'||s.find(x=>x[0]===c)[1]==='+');
+ p.startOk=true;
  p.ok=p.pairOk&&p.startOk;
  p.seq=s.join(' ');
  const first=c=>{const x=s.find(m=>m[0]===c);return x&&x[1]==='-'?1:0};
@@ -250,7 +261,7 @@ function cfApply(){
  const d={};if(CF.tim)for(let i=1;i<n;i++)if(CF.delay[i]>0)d[i]=CF.delay[i];
  p.delay=Object.keys(d).length?d:undefined;
  p.cycles=CF.cnt&&!p.once&&CF.cycles>0?CF.cycles:undefined;
- p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):'')+(p.once?' • ทำ 1 รอบแล้วหยุด กด Start ใหม่ทำได้อีกรอบ':p.cycles?'':' • ทำต่อเนื่องจนกด Stop')+' • โซลินอยด์ '+cyl.map(c=>c+': '+(p.sols[c]==='single'?'Single (คอยล์ '+c+'+ สปริงดึงกลับ)':'Double')).join(', '):'';
+ p.task=n?'ลำดับ '+s.join(' → ')+(taskText(p)?' • '+taskText(p):'')+(p.once?' • ทำ 1 รอบแล้วหยุด กด Start ใหม่ทำได้อีกรอบ':p.cycles?'':' • ทำต่อเนื่องจนกด Stop')+' • โซลินอยด์ '+cyl.map(c=>c+': '+(p.sols[c]!=='double'?'Single (คอยล์ข้างเดียวฝั่ง '+c+(p.sols[c]==='single'?'+':'-')+' อีกฝั่งเป็นสปริง)':'Double')).join(', '):'';
  KEY='ladder2_custom_prog'; // โปรแกรมเดียวใช้ต่อเนื่องทุกครั้งที่แก้โจทย์ (รอบเดียว → ต่อเนื่อง → เพิ่ม Timer/Counter)
 }
 function cfChange(){try{localStorage.setItem('ladder2_custom',JSON.stringify(CF))}catch(e){}
@@ -269,10 +280,10 @@ function renderCust(){
  let h='<div class="bar">'+['A+','A-','B+','B-'].map(m=>`<button ${s.includes(m)?'disabled':''} onclick="cfAdd('${m}')">${m}</button>`).join('')+'<button onclick="cfUndo()">⌫ ลบตัวท้าย</button><button onclick="cfClear()">ล้างลำดับ</button></div>';
  h+=`<div>ลำดับ: <b>${s.join(' → ')||'(กดปุ่มด้านบนเพื่อเพิ่มขั้น)'}</b></div>`;
  if(s.length&&!p.pairOk)h+='<div><small>ต้องมีทั้ง + และ - ของทุกกระบอกที่ใช้ จึงจะตรวจ/ดูเฉลยได้</small></div>';
- else if(s.length&&!p.startOk)h+='<div><small>กระบอกที่เป็น Single solenoid สปริงดึงกลับ ต้องเริ่มที่ท่าหด ขั้นแรกของกระบอกนั้นต้องเป็น + (หรือเปลี่ยนกระบอกนั้นเป็น Double)</small></div>';
+ else if(s.length&&!p.startOk)h+='<div><small>Single คอยล์ + (สปริงดึงกลับ) ต้องเริ่มที่ท่าหด ขั้นแรกของกระบอกนั้นต้องเป็น + • Single คอยล์ - (สปริงดันออก) ต้องเริ่มที่ท่ายืด ขั้นแรกต้องเป็น - • หรือเปลี่ยนกระบอกนั้นเป็น Double</small></div>';
  else if(p.ok)h+=`<div><small>ท่าเริ่มต้น: A${p.init.A} B${p.init.B}</small></div>`;
  h+=`<div class="bar">โหมด: <label><input type="radio" name="cfm" ${CF.mode!=='once'?'checked':''} onchange="cfSet('mode','cont')"> ต่อเนื่อง (Continue)</label><label><input type="radio" name="cfm" ${CF.mode==='once'?'checked':''} onchange="cfSet('mode','once')"> รอบเดียว</label></div>`;
- ['A','B'].forEach(c=>{const k='sol'+c;h+=`<div class="bar">โซลินอยด์ ${c}: <label><input type="radio" name="cf${k}" ${CF[k]!=='single'?'checked':''} onchange="cfSet('${k}','double')"> Double (${c}+ ${c}- แยกคอยล์)</label><label><input type="radio" name="cf${k}" ${CF[k]==='single'?'checked':''} onchange="cfSet('${k}','single')"> Single (คอยล์ ${c}+ อย่างเดียว)</label></div>`});
+ ['A','B'].forEach(c=>{const k='sol'+c,r=(v,t)=>`<label><input type="radio" name="cf${k}" ${((CF[k]==='singleM'?'single':CF[k])||'double')===v?'checked':''} onchange="cfSet('${k}','${v}')"> ${t}</label>`;h+=`<div class="bar">โซลินอยด์ ${c}: ${r('double','Double ('+c+'+ '+c+'- แยกคอยล์)')}${r('single','Single (คอยล์ข้างเดียว อีกด้านเป็นสปริง)')}</div>`});
  h+=`<div class="bar"><label><input type="checkbox" ${CF.tim?'checked':''} onchange="cfTog('tim')"> Timer</label>${p.once?'':`<label><input type="checkbox" ${CF.cnt?'checked':''} onchange="cfTog('cnt')"> Counter</label>`}</div>`;
  if(CF.tim)h+=s.length>1?s.slice(1).map((m,k)=>`<div>หน่วงก่อน ${m} (หลัง ${s[k]}) <input type="number" min="0" step="0.1" value="${CF.delay[k+1]||0}" onchange="cfDelay(${k+1},this.value)"> วินาที <small>0 = ไม่หน่วง</small></div>`).join(''):'<div><small>เพิ่มลำดับอย่างน้อย 2 ขั้นก่อน</small></div>';
  if(CF.cnt&&!p.once)h+=`<div>นับ <input type="number" min="1" step="1" value="${CF.cycles}" onchange="cfCycles(this.value)"> รอบแล้วหยุด</div>`;
@@ -282,7 +293,7 @@ const OUT=IO;
 const done=m=>IO[m[0]+(m[1]==='+'?1:0)];
 let P=0,S,timer=null,frame=0;
 function solve(p){
- const m=p.seq.split(' '),n=m.length,R=i=>'W11.0'+i,no=a=>({t:'no',a}),nc=a=>({t:'nc',a}),w={t:'wire'},e={t:''};
+ const m=p.seq.split(' '),n=m.length,R=i=>REL.r[i],no=a=>({t:'no',a}),nc=a=>({t:'nc',a}),w={t:'wire'},e={t:''};
  const f=(x,d)=>Array.from({length:COLS},(_,i)=>x[i]||d);
  const rung=(top,bot,v,coil,x)=>({cells:bot?[f(top,w),f(bot,e)]:[f(top,w)],v,coil,...x});
  const first=['A','B'].map(c=>done(c+(p.init[c]?'+':'-')));
@@ -291,8 +302,8 @@ function solve(p){
   // รอบเดียว: ไม่มี Relay_con — Start + ท่าเริ่มต้น → R0 (ถือตัวเอง) ตัดด้วย Reset (W ตัวสุดท้าย) ไม่มี Stop
   g.push(rung([no(IO.Start),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
  }else{
-  g.push(rung([no(IO.Start),nc(IO.Stop),...(p.cycles?[nc('C0000')]:[])],[no('W50.00')],['0,1'],'W50.00'));
-  g.push(rung([no('W50.00'),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
+  g.push(rung([no(IO.Start),nc(IO.Stop),...(p.cycles?[nc('C0000')]:[])],[no(REL.con)],['0,1'],REL.con));
+  g.push(rung([no(REL.con),no(first[0]),no(first[1]),nc(R(n))],[no(R(0)),w,w],['0,3'],R(0)));
  }
  const dl=p.delay||{},tim={};
  Object.keys(dl).forEach((i,k)=>tim[i]='T000'+k);
@@ -302,7 +313,7 @@ function solve(p){
   else g.push(rung([no(done(m[i-1])),no(R(i-1))],[no(R(i))],['0,1'],R(i)));
  }
  if(p.cycles)g.push({cells:[f([no(R(n))],w),f([no(IO.Start)],w)],v:[],coil:'C0000',type:'cnt',sv:p.cycles});
- m.forEach((x,i)=>{if((p.sols||{})[x[0]]==='single'&&x[1]==='-')return;const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
+ m.forEach((x,i)=>{const sg=(p.sols||{})[x[0]];if((sg==='single'&&x[1]==='-')||(sg==='singleM'&&x[1]==='+'))return;const j=m.indexOf(x[0]+(x[1]==='+'?'-':'+')),c=[no(R(i))];if(j>i)c.push(nc(R(j)));g.push(rung(c,null,[],OUT[x]))});
  return g;
 }
 function reset(){S={bit:{},tc:{},time:0,begin:{},times:[],pos:{...PROBS[P].init},log:[],start:0,stop:0,err:''};live=null}
@@ -337,9 +348,9 @@ function scan(g){
  let WD=null;
  if(WR.on){S.outs=OUT6.filter(a=>b[a]);const E=wEval(S.outs);if(E.err)S.err=E.err;WD=wDir(E.coil)}
  for(const c of['A','B']){
-  const single=(PROBS[P].sols||{})[c]==='single',f=WD?0:b[OUT[c+'+']],r=WD||single?false:b[OUT[c+'-']];
+  const sg=(PROBS[P].sols||{})[c],f=WD?0:sg==='singleM'?!b[OUT[c+'-']]:b[OUT[c+'+']],r=WD?false:sg==='single'?!b[OUT[c+'+']]:sg==='singleM'?!!b[OUT[c+'-']]:b[OUT[c+'-']];
   if(f&&r){S.err='กระบอก '+c+' ถูกสั่ง + และ - พร้อมกัน';continue}
-  const d=WD?WD[c].d:f?1:single?-1:r?-1:0,st=WD?WD[c].st:.1;
+  const d=WD?WD[c].d:f?1:r?-1:0,st=WD?WD[c].st:.1;
   if(!d||(d>0&&p[c]>=1)||(d<0&&p[c]<=0))continue;
   if(p[c]===0||p[c]===1)S.begin[c]=S.time;
   p[c]=Math.round((p[c]+d*st)*100)/100;
@@ -374,7 +385,7 @@ function check(g){
    const more=S.log.slice(total);
    if(more.length!==total||more.some((x,k)=>x!==want[k%n]))return`❌ กด Start รอบใหม่ ต้องทำได้อีก ${cyc} รอบแล้วหยุด (ได้ ${more.length} ขั้น จากที่ต้องได้ ${total})`;
   }
-  return'✅ ถูกต้อง '+(pr.once?'ทำรอบเดียวแล้วหยุด กด Start ใหม่ได้อีกรอบ':pr.cycles?`ครบ ${pr.cycles} รอบแล้วหยุด`:'ลำดับครบและวนรอบได้ต่อเนื่อง')+(pr.sols&&Object.values(pr.sols).includes('single')?' (มี Single solenoid)':'')+(pr.delay?' เวลาหน่วงถูกต้อง':'');
+  return'✅ ถูกต้อง '+(pr.once?'ทำรอบเดียวแล้วหยุด กด Start ใหม่ได้อีกรอบ':pr.cycles?`ครบ ${pr.cycles} รอบแล้วหยุด`:'ลำดับครบและวนรอบได้ต่อเนื่อง')+(pr.sols&&Object.values(pr.sols).some(v=>v!=='double')?' (มี Single solenoid)':'')+(pr.delay?' เวลาหน่วงถูกต้อง':'');
  };
  let result=judge();[S,live]=keep;if(WR.on&&result.startsWith('❌ หยุด'))result+=' — ตรวจการต่อสายไฟ/สายลมด้วย';return result;
 }
@@ -399,7 +410,7 @@ try{Object.assign(WR,JSON.parse(localStorage.getItem('ladder2_wire'))||{})}catch
 const IN8=[...Array(8)].map((_,i)=>'0.0'+i),OUT6=[...Array(6)].map((_,i)=>'100.0'+i);
 const SENS={A:'L',B:'P'};
 function wGroups(){
- const s=PROBS[P].sols||{},G=[
+ const s=PROBS[P].sols||{},hasC=(c,m)=>s[c]==='single'?m==='+':s[c]==='singleM'?m==='-':true,G=[
   ['แหล่งจ่าย +24V',[['V24','1','e'],['V24b','2','e'],['V24c','3','e'],['V24d','4','e']]],
   ['แหล่งจ่าย 0V',[['V0','1','e'],['V0b','2','e'],['V0c','3','e'],['V0d','4','e']]],
   ['ลมอัด',[['AIR','AIR','p']]],
@@ -409,7 +420,7 @@ function wGroups(){
   ['ปุ่ม Stop',[['SP13','13 NO','e'],['SP14','14 NO','e'],['SP31','31 NC','e'],['SP32','32 NC','e']]]];
  ['A','B'].forEach(c=>{
   [0,1].forEach(k=>G.push(SENS[c]==='L'?[c+k+' ลิมิตสวิตช์',[['L'+c+k+'_C','COM','e'],['L'+c+k+'_NO','NO','e']]]:[c+k+' เซนเซอร์',[['P'+c+k+'_P','+','e'],['P'+c+k+'_N','−','e'],['P'+c+k+'_O','OUT','e']]]));
-  ['+','-'].forEach(m=>{if(m==='+'||s[c]!=='single')G.push(['โซลินอยด์ '+c+m,[['Y'+c+m+'_P','+','e'],['Y'+c+m+'_N','−','e']]])});
+  ['+','-'].forEach(m=>{if(hasC(c,m))G.push(['โซลินอยด์ '+c+m,[['Y'+c+m+'_P','+','e'],['Y'+c+m+'_N','−','e']]])});
   G.push(['วาล์ว '+c,[['V'+c+'_P','P','p'],['V'+c+'_2','2 (ยืด)','p'],['V'+c+'_4','4 (หด)','p']]]);
   G.push(['กระบอก '+c,[['C'+c+'_1','ท้าย (ยืด)','p'],['C'+c+'_2','หัว (หด)','p']]]);
   [1,2].forEach(k=>G.push(['One-way flow '+c+k,[['F'+c+k+'_I','เข้า','p'],['F'+c+k+'_O','ออก','p']]]));
@@ -436,7 +447,7 @@ function wDir(coil){
  ['A','B'].forEach(c=>{
   [1,2].forEach(k=>u('F'+c+k+'_I','F'+c+k+'_O'));
   const pl=coil.has(c+'+'),mi=coil.has(c+'-');o[c]={d:0,st:.1};
-  const port=pl&&mi?0:pl?'2':(mi||sols[c]==='single')?'4':0;
+  const port=sols[c]==='single'?(pl?'2':'4'):sols[c]==='singleM'?(mi?'4':'2'):pl&&mi?0:pl?'2':mi?'4':0;
   if(!port||f('V'+c+'_P')!==f('AIR'))return;
   const a=f('V'+c+'_'+port),b=f('V'+c+'_'+(port==='2'?'4':'2')),c1=f('C'+c+'_1'),c2=f('C'+c+'_2');
   if(a===c1&&b===c2)o[c].d=1;else if(a===c2&&b===c1)o[c].d=-1;else return;
@@ -452,13 +463,13 @@ function wpin(id){
 }
 const wdel=i=>{WR.w.splice(i,1);wSave()};
 function wAuto(){
- const s=PROBS[P].sols||{};let a=0,b=0;
+ const s=PROBS[P].sols||{},hasC=(c,m)=>s[c]==='single'?m==='+':s[c]==='singleM'?m==='-':true;let a=0,b=0;
  const p24=()=>['V24','V24b','V24c','V24d'][a++%4],p0=()=>['V0','V0b','V0c','V0d'][b++%4];
  const w=[['ICOM',p0()],['OCOM',p24()],['SB13',p24()],['SB14','I'+IO.Start],['SP13',p24()],['SP14','I'+IO.Stop]];
  ['A','B'].forEach(c=>{
   [0,1].forEach(k=>{const i='I'+IO[c+k];SENS[c]==='L'?w.push(['L'+c+k+'_C',p24()],['L'+c+k+'_NO',i]):w.push(['P'+c+k+'_P',p24()],['P'+c+k+'_N',p0()],['P'+c+k+'_O',i])});
   w.push(['V'+c+'_P','AIR'],['V'+c+'_2','F'+c+'1_I'],['F'+c+'1_O','C'+c+'_1'],['V'+c+'_4','F'+c+'2_I'],['F'+c+'2_O','C'+c+'_2']);
-  ['+','-'].forEach(m=>{if(m==='+'||s[c]!=='single')w.push(['Y'+c+m+'_P','O'+IO[c+m]],['Y'+c+m+'_N',p0()])})});
+  ['+','-'].forEach(m=>{if(hasC(c,m))w.push(['Y'+c+m+'_P','O'+IO[c+m]],['Y'+c+m+'_N',p0()])})});
  if(!w.every(x=>!/^[IO]\d/.test(x[1])||/^[IO](0\.0[0-7]|100\.0[0-5])$/.test(x[1]))){alert('ที่อยู่ในตาราง I/O อยู่นอกขาของ PLC (อินพุต 0.00-0.07, เอาต์พุต 100.00-100.05)');return}
  WR.w=w;WR.on=true;wSave();
 }
@@ -504,9 +515,11 @@ function wLayout(){
   const x0=k?282:160;
   art.push(box(x0,y,112,262,'วาล์ว '+c));
   pin('V'+c+'_P',x0+18,y+56,'P');pin('V'+c+'_2',x0+56,y+56,'2 ยืด');pin('V'+c+'_4',x0+94,y+56,'4 หด');
-  art.push(T(x0+56,y+104,'โซลินอยด์ '+c+'+'));pin('Y'+c+'+_P',x0+30,y+128,'+');pin('Y'+c+'+_N',x0+82,y+128,'−');
-  if(s[c]!=='single'){art.push(T(x0+56,y+184,'โซลินอยด์ '+c+'-'));pin('Y'+c+'-_P',x0+30,y+208,'+');pin('Y'+c+'-_N',x0+82,y+208,'−')}
-  else art.push(T(x0+56,y+190,'(Single ไม่มีคอยล์ -)','middle',8));
+  const hc=m=>s[c]==='single'?m==='+':s[c]==='singleM'?m==='-':true;
+  if(hc('+')){art.push(T(x0+56,y+104,'คอยล์ '+c+'+'));pin('Y'+c+'+_P',x0+30,y+128,'+');pin('Y'+c+'+_N',x0+82,y+128,'−')}
+  else art.push(T(x0+56,y+110,'(Single สปริงดันออก ไม่มีคอยล์ +)','middle',8));
+  if(hc('-')){art.push(T(x0+56,y+184,'คอยล์ '+c+'-'));pin('Y'+c+'-_P',x0+30,y+208,'+');pin('Y'+c+'-_N',x0+82,y+208,'−')}
+  else art.push(T(x0+56,y+190,'(Single สปริงดึงกลับ ไม่มีคอยล์ -)','middle',8));
  });
  return{pos,art:art.join('')};
 }
@@ -530,23 +543,40 @@ function renderW(){
 }
 function wLive(){['A','B'].forEach(c=>{const e=$('pc'+c);if(e&&e.setAttribute&&S&&S.pos)e.setAttribute('transform','translate('+S.pos[c]*60+',0)')})}
 function renderIO(){
- $('iobody').innerHTML='<small>ตั้งที่อยู่จริงของแต่ละสัญญาณ รูปแบบ Channel.Bit เช่น 0.01 หรือ 100.02 แล้ววาด ladder ด้วยที่อยู่เหล่านี้</small><div>'+Object.entries(IO).map(([k,a])=>`<label>${k} <input type="text" value="${a}" style="width:72px" onchange="ioSet('${k}',this.value)"></label>`).join('')+'</div><button onclick="ioReset()">คืนค่าเริ่มต้น</button>';
+ const n=(PROBS[P].seq||'').split(' ').filter(Boolean),m=n;
+ const inp=(lab,a,on)=>`<label>${lab} <input type="text" value="${a}" style="width:72px" onchange="${on}"></label>`;
+ $('iobody').innerHTML='<small>ตั้งที่อยู่จริงของแต่ละสัญญาณ รูปแบบ Channel.Bit เช่น 0.01 หรือ 100.02 เปลี่ยนแล้ว ladder และเฉลยจะเปลี่ยนตามอัตโนมัติ</small><div>'+Object.entries(IO).map(([k,a])=>inp(k,a,`ioSet('${k}',this.value)`)).join('')+'</div><small>รีเลย์ (W)</small><div>'+inp('Relay_con',REL.con,"relSet('con',0,this.value)")+Array.from({length:m.length+1},(_,i)=>inp(i<m.length?'Relay_'+m[i]+' (ขั้น '+i+')':'Reset',REL.r[i],`relSet('r',${i},this.value)`)).join('')+'</div><button onclick="ioReset()">คืนค่าเริ่มต้น</button>';
+}
+function relSet(kind,i,v){
+ const t=String(v).trim().match(/^([Ww]\d+)\.(\d{1,2})$/);
+ if(!t||+t[2]>15){alert('รูปแบบรีเลย์ต้องเป็น W + Channel.Bit (Bit 00-15) เช่น W11.00');renderIO();return}
+ const a='W'+Number(t[1].slice(1))+'.'+pad(t[2],2),old=kind==='con'?REL.con:REL.r[i];
+ if(a===old)return;
+ const cur=[...Object.values(IO),REL.con,...REL.r.slice(0,(PROBS[P].seq||'').split(' ').filter(Boolean).length+1)];
+ if(cur.includes(a)){alert(a+' ถูกใช้อยู่แล้ว');renderIO();return}
+ remapAll({[old]:a});
+ if(kind==='con')REL.con=a;else REL.r[i]=a;
+ try{localStorage.setItem('ladder2_rel',JSON.stringify(REL))}catch(e){}
+ setNames();renderIO();stopSim();
 }
 function ioSet(k,v){
  const m=String(v).trim().match(/^([A-Za-z]*\d+)\.(\d{1,2})$/),ch=m&&normCh(m[1]);
- if(!m||!ch||/^[TC]\d+$/.test(ch)||+m[2]>15){alert('รูปแบบไม่ถูกต้อง ต้องเป็น Channel.Bit (Bit 00-15) เช่น 0.01');renderIO();return}
+ if(!m||!ch||/^[TCW]\d+$/.test(ch)||+m[2]>15){alert('ที่อยู่ไม่ถูกต้อง ใช้รูปแบบ Channel.Bit (Bit 00-15) เช่น 0.01 (W/T/C ใช้กับรีเลย์ ตั้งในช่องรีเลย์)');renderIO();return}
  const a=ch+'.'+pad(m[2],2);
- if(Object.entries(IO).some(([x,y])=>x!==k&&y===a)){alert(a+' ซ้ำกับสัญญาณอื่น');renderIO();return}
+ if(a===IO[k])return;
+ if(Object.entries(IO).some(([x,y])=>x!==k&&y===a)||[REL.con,...REL.r].includes(a)){alert(a+' ถูกใช้อยู่แล้ว');renderIO();return}
+ remapAll({[IO[k]]:a});
  IO[k]=a;ioSave();
 }
-function ioReset(){Object.assign(IO,IO0);ioSave()}
+function ioReset(){const map={};for(const k in IO0)if(IO[k]!==IO0[k])map[IO[k]]=IO0[k];REL.r.forEach((a,i)=>{if(a!==REL0.r[i])map[a]=REL0.r[i]});if(REL.con!==REL0.con)map[REL.con]=REL0.con;remapAll(map);Object.assign(IO,IO0);REL.con=REL0.con;REL.r=[...REL0.r];try{localStorage.setItem('ladder2_rel',JSON.stringify(REL))}catch(e){}ioSave()}
 function ioSave(){try{localStorage.setItem('ladder2_io',JSON.stringify(IO))}catch(e){}setNames();renderIO();stopSim();if(P===CUSTOM)$('task').textContent=PROBS[P].task||''}
 function pick(i){P=+i;if(P===CUSTOM)cfApply();else KEY='ladder2_p'+P;load();setNames();stopSim();$('msg').textContent='';$('task').textContent=PROBS[P].task||'';renderCust()}
 $('extra').innerHTML=`<select id="sel" onchange="pick(this.value)">${[['กำหนดเอง (เลือกลำดับเอง)',CUSTOM,CUSTOM+1],['ลำดับพื้นฐาน',0,BASIC],['Timer หรือ Counter',BASIC,SINGLE_END],['Timer + Counter (ในข้อเดียวกัน)',SINGLE_END,PROBS.length]].map(([t,a,b])=>`<optgroup label="${t}">${PROBS.slice(a,b).map((p,i)=>`<option value="${a+i}">${p.n}</option>`).join('')}</optgroup>`).join('')}</select><div id="task"></div><div id="cust"></div><details id="iop"><summary>กำหนด I/O (ที่อยู่ของเซนเซอร์ / ปุ่ม / เอาต์พุต)</summary><div id="iobody"></div></details><details id="wp"><summary>🔌 บอร์ดต่อสาย (PLC / นิวเมติก)</summary><div id="wbody"></div></details>
-<p><small>A1/B1 = ยืดสุด, A0/B0 = หดสุด • เริ่มต้นดูจากภาพกระบอกสูบ • ใช้ Start 0.06, Stop 0.07 (NC), รีเลย์ W50.00, W11.00-W11.04, Timer T0000-T0007, Counter C0000-C0007 • แตะวาง NO/NC/Coil/TIM/CNT แล้วพิมพ์ชื่อเองได้</small></p>
+<p><small>A1/B1 = ยืดสุด, A0/B0 = หดสุด • เริ่มต้นดูจากภาพกระบอกสูบ • ใช้ Start 0.06, Stop 0.07 (NC), รีเลย์ W50.00, W11.00-W11.04 (แก้ได้ในกำหนด I/O), Timer T0000-T0007, Counter C0000-C0007 • แตะวาง NO/NC/Coil/TIM/CNT แล้วพิมพ์ชื่อเองได้</small></p>
 <div class="bar"><button id="run" onclick="toggle()">▶ จำลอง</button><button onclick="S.start=3">Start</button><button onclick="S.stop=3">Stop</button>
 <button onclick="$('msg').textContent=check(prog)">ตรวจคำตอบ</button>
 <button onclick="if(PROBS[P].custom&&!PROBS[P].ok){alert('กำหนดลำดับให้ครบก่อน');return}if(confirm('เฉลยจะทับที่วาดไว้ ตกลง?')){prog=solve(PROBS[P]);stopSim()}">ดูเฉลย</button></div><div id="msg"></div>`;
+{const _rc=renderCust;renderCust=function(){_rc();renderIO()}}
 renderIO();$('sel').value=CUSTOM;pick(CUSTOM);
 
 </script>
